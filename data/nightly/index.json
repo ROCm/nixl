@@ -2,6 +2,61 @@
  "schema": 1,
  "runs": [
   {
+   "stamp": "20261130T195522Z",
+   "run_id": 46500414652,
+   "upstream_main_sha": "f697c5c42fb336af90d81a7625e259ba7bb35bcd",
+   "branches": [
+    {
+     "branch": "main",
+     "slug": "main",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "f697c5c42fb336af90d81a7625e259ba7bb35bcd"
+    },
+    {
+     "branch": "for-upstream/ci/rocm-image",
+     "slug": "for-upstream-ci-rocm-image",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "fbab48d62abffac853ffe133758cbe49438ec320"
+    },
+    {
+     "branch": "for-upstream/feat/rocm-wheels",
+     "slug": "for-upstream-feat-rocm-wheels",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261130",
+     "sha": "291a946c4a7cef25510692c8b14928079e69c17a"
+    },
+    {
+     "branch": "for-upstream/fix/libfabric-hip-nodiscard",
+     "slug": "for-upstream-fix-libfabric-hip-nodiscard",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "a50387ff8a90d7e73f3ca9d4a16a76bea4316133"
+    },
+    {
+     "branch": "for-upstream/fix/nixlbench-consistency-detail",
+     "slug": "for-upstream-fix-nixlbench-consistency-detail",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "6628fa944fe7d408465f18ff20bc74f2a2230ead"
+    },
+    {
+     "branch": "for-upstream/fix/rocm-import-without-torch",
+     "slug": "for-upstream-fix-rocm-import-without-torch",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "6c4022085835223f789c500413384fe44a404706"
+    }
+   ]
+  },
+  {
    "stamp": "20261130T033221Z",
    "run_id": 46347656436,
    "upstream_main_sha": "aa6d5f29f2bda86b7971821d364bfaa26c478f29",
