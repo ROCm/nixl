@@ -27,8 +27,8 @@
 # 24.04 packages (it uses UCS_MEMORY_TYPE_ZE_DEVICE and UCS_BIT_GET).
 #
 # Build usage:
-#   docker build [--build-arg ROCM_VERSION=10.2.0] -t nixl-tests \
-#       -f contrib/Dockerfile.tests .
+#   docker build [--build-arg ROCM_VERSION=10.2.0] [--build-arg UCX_REF=...] \
+#       -t nixl-tests -f contrib/Dockerfile.tests .
 #   docker run --rm nixl-tests tar -cC /nixl-tests . | tar -xC local-tests-dir/
 
 # ---------------------------------------------------------------------------
@@ -52,9 +52,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # ---------------------------------------------------------------------------
 FROM ubuntu:24.04 AS deps
 
-# Same UCX ref as contrib/Dockerfile, which builds the wheels.
+# Empty means the UCX ref of contrib/Dockerfile, which builds the wheels. This
+# file is not upstream's, so a ref written here would not move when upstream
+# moves theirs.
 ARG UCX_REPO="https://github.com/openucx/ucx.git"
-ARG UCX_REF="v1.24.x"
+ARG UCX_REF=""
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -104,7 +106,13 @@ RUN if [ -z "$ROCM_VERSION" ]; then exit 0; fi \
        done
 ENV PATH=/opt/rocm/bin:${PATH}
 
-RUN git clone --depth 1 --branch "$UCX_REF" "$UCX_REPO" /tmp/ucx \
+COPY contrib/Dockerfile /tmp/wheels.Dockerfile
+RUN ref="${UCX_REF:-$(sed -n 's/^ARG UCX_REF="\(.*\)"$/\1/p' /tmp/wheels.Dockerfile)}" \
+    && case "$ref" in \
+         ""|*[!A-Za-z0-9._/-]*) echo "no single UCX ref in contrib/Dockerfile: '$ref'; pass --build-arg UCX_REF" >&2; exit 1 ;; \
+       esac \
+    && echo "=== Using UCX ref $ref ===" \
+    && git clone --depth 1 --branch "$ref" "$UCX_REPO" /tmp/ucx \
     && cd /tmp/ucx \
     && ./autogen.sh \
     && ./contrib/configure-release-mt \
