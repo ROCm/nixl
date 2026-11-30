@@ -54,7 +54,7 @@ FROM ubuntu:24.04 AS deps
 
 # Same UCX ref as contrib/Dockerfile, which builds the wheels.
 ARG UCX_REPO="https://github.com/openucx/ucx.git"
-ARG UCX_REF="v1.23.x"
+ARG UCX_REF="v1.24.x"
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
