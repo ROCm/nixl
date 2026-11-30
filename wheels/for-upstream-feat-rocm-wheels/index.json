@@ -4,47 +4,47 @@
   "slug": "for-upstream-feat-rocm-wheels",
   "branch": "for-upstream/feat/rocm-wheels",
   "version": "1.6.0.dev20261130",
-  "sha": "1f848318154736aea70a11dd8d9bde9312a8fc89",
-  "date": "2026-11-30T04:07:47Z",
+  "sha": "291a946c4a7cef25510692c8b14928079e69c17a",
+  "date": "2026-11-30T20:31:30Z",
   "base_url": "https://github.com/ROCm/nixl/releases/download/nightly-for-upstream-feat-rocm-wheels",
   "files": [
     {
       "file": "nixl_rocm-1.6.0.dev20261130-cp310-cp310-manylinux_2_28_x86_64.whl",
       "url": "https://github.com/ROCm/nixl/releases/download/nightly-for-upstream-feat-rocm-wheels/nixl_rocm-1.6.0.dev20261130-cp310-cp310-manylinux_2_28_x86_64.whl",
-      "bytes": 75698976,
-      "sha256": "25cd05f1d3627fa77a97aa5d1b5b5de5d1ecbe28d194970786b4a2af2aec52b1",
+      "bytes": 75718663,
+      "sha256": "dd10d98f67b06828b07874f7fad5316eee35f9ff50120d0b6e4cfc7aafefa59d",
       "python": "cp310",
       "requires_python": ">=3.10"
     },
     {
       "file": "nixl_rocm-1.6.0.dev20261130-cp311-cp311-manylinux_2_28_x86_64.whl",
       "url": "https://github.com/ROCm/nixl/releases/download/nightly-for-upstream-feat-rocm-wheels/nixl_rocm-1.6.0.dev20261130-cp311-cp311-manylinux_2_28_x86_64.whl",
-      "bytes": 75707589,
-      "sha256": "61aa3647b9e1b4342ac52acaeaa45f3dbdd74ef08fa15e717dd7d11d90bde7d1",
+      "bytes": 75727273,
+      "sha256": "3a3deb20fafb38c163a93a85f3d747a0c292b97a214f51c3eedb7bb055c8ae61",
       "python": "cp311",
       "requires_python": ">=3.10"
     },
     {
       "file": "nixl_rocm-1.6.0.dev20261130-cp312-cp312-manylinux_2_28_x86_64.whl",
       "url": "https://github.com/ROCm/nixl/releases/download/nightly-for-upstream-feat-rocm-wheels/nixl_rocm-1.6.0.dev20261130-cp312-cp312-manylinux_2_28_x86_64.whl",
-      "bytes": 75757707,
-      "sha256": "430c4cc873b03b4838896b6bf277f9aa460a939db5aede3a2225d3a747725ae5",
+      "bytes": 75777392,
+      "sha256": "4aa15d154b6a779298655a34d7cae3364813e92199dc087b1f4ab481fe48d70f",
       "python": "cp312",
       "requires_python": ">=3.10"
     },
     {
       "file": "nixl_rocm-1.6.0.dev20261130-cp313-cp313-manylinux_2_28_x86_64.whl",
       "url": "https://github.com/ROCm/nixl/releases/download/nightly-for-upstream-feat-rocm-wheels/nixl_rocm-1.6.0.dev20261130-cp313-cp313-manylinux_2_28_x86_64.whl",
-      "bytes": 75758430,
-      "sha256": "e4582435880976123536a427626d2446ecd7f91bf3aeafd98afd2ee4b1e81b3b",
+      "bytes": 75778115,
+      "sha256": "99e7ff70ad550f8010b2a91d71b44aa8b7c7f1772396d365f9f9a7739ff5b821",
       "python": "cp313",
       "requires_python": ">=3.10"
     },
     {
       "file": "nixl_rocm-1.6.0.dev20261130-cp314-cp314-manylinux_2_28_x86_64.whl",
       "url": "https://github.com/ROCm/nixl/releases/download/nightly-for-upstream-feat-rocm-wheels/nixl_rocm-1.6.0.dev20261130-cp314-cp314-manylinux_2_28_x86_64.whl",
-      "bytes": 75758267,
-      "sha256": "7ef596e3270eabe2dd89169b11d0c4a2dd49f8173497219bd58256803b6a59d2",
+      "bytes": 75777953,
+      "sha256": "011c4254521f75a2d62cc09f31ea77cd7bd12604a059b260a00bac9a1487ec5a",
       "python": "cp314",
       "requires_python": ">=3.10"
     }
