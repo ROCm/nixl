@@ -602,10 +602,10 @@ nvmeKvEngine::stageTasks(nvmeKvBackendReqH *req, bool to_device) const {
         return NIXL_SUCCESS;
     }
 
-    // One wait for the whole request. Before a Store this is also what makes
-    // the caller's own GPU work ordering safe to assume: the copy cannot read
-    // the buffer until work already queued ahead of it on the caller's stream
-    // has retired, and this returns only once the copy itself has.
+    // One wait for the whole request: it returns once every copy has. The
+    // stream is the plugin's own and does not wait for the caller's, so what
+    // the caller does to a buffer, a fill or a kernel that writes it, has to
+    // have finished before the transfer is posted, as for any backend.
     const cudaError_t err = cudaStreamSynchronize(stream);
     if (err != cudaSuccess) {
         NIXL_ERROR << "NVMe KV: staging copy failed: " << cudaGetErrorString(err);
