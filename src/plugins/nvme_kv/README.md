@@ -94,9 +94,9 @@ One ring serves the engine. Submission and completion take a lock, so `postXfer(
 `nixl_nvme_kv_test` needs a Key Value namespace and is installed, not registered as a test:
 
 ```bash
-nixl_nvme_kv_test /dev/ngXnY [--vram]
+nixl_nvme_kv_test /dev/ngXnY [--vram] [--soak N]
 ```
 
-It stores, queries and retrieves values through the agent API with each kind of key, a batch of keys in one request, a missing key and a buffer of the wrong length, and with `--vram` a value in GPU memory. It writes keys to the namespace it is given.
+It stores, queries and retrieves values through the agent API with each kind of key, a batch of keys in one request, a missing key and a buffer of the wrong length, and with `--vram` a value in GPU memory. With `--soak N` it then stores and retrieves four 64 KiB values N more times, with new data each round and the read buffers cleared, so that a transfer reported complete too early shows as a wrong value. It writes keys to the namespace it is given.
 
 A target that serves a Key Value namespace from memory is enough to run it.

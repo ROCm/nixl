@@ -8,7 +8,7 @@ nvme_kv_test_inc = [
 ]
 
 # Needs a Key Value namespace, so it is installed and not registered as a
-# test: nixl_nvme_kv_test /dev/ngXnY [--vram]. Its GPU buffers are allocated
+# test: nixl_nvme_kv_test /dev/ngXnY [--vram] [--soak N]. Its GPU buffers are allocated
 # as the plugin's are, with the CUDA runtime, translated to HIP on ROCm.
 nvme_kv_test_args = []
 nvme_kv_test_deps = [nixl_dep, nixl_infra]
