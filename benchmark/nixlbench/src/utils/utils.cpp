@@ -148,7 +148,8 @@ NB_ARG_STRING(worker_type, XFERBENCH_WORKER_NIXL, "Type of worker [nixl, nvshmem
 NB_ARG_STRING(backend,
               XFERBENCH_BACKEND_UCX,
               "Name of NIXL backend [UCX, GDS, GDS_MT, AIS, POSIX, GPUNETIO, MOONCAKE, HF3FS, OBJ, "
-              "REDIS, WQS, GUSLI, AZURE_BLOB, DOCA_MEMOS, DAOS] (only used with nixl worker)");
+              "REDIS, WQS, GUSLI, AZURE_BLOB, DOCA_MEMOS, NVME_KV, DAOS] (only used with nixl "
+              "worker)");
 NB_ARG_STRING(initiator_seg_type,
               XFERBENCH_SEG_TYPE_DRAM,
               "Type of memory segment for initiator [DRAM, VRAM]. Note: the backend must support "
@@ -429,6 +430,13 @@ NB_ARG_INT32(doca_memos_num_tasks, 8192, "DOCA_MEMOS number of tasks");
 NB_ARG_STRING(doca_memos_nguid, "", "DOCA_MEMOS namespace GUID (32 hex chars, optional)");
 NB_ARG_UINT64(memos_keys_per_thread, 0, "DOCA_MEMOS keys per thread (0 uses the batch size)");
 NB_ARG_BOOL(memos_reuse_local, false, "Reuse DOCA_MEMOS local buffers across key banks");
+
+// NVME_KV options - only used when backend is NVME_KV
+NB_ARG_STRING(nvme_kv_device_name,
+              "",
+              "NVME_KV device: the generic device of an NVMe Key Value namespace, such as "
+              "/dev/ng0n1 (required)");
+NB_ARG_INT32(nvme_kv_queue_depth, 256, "NVME_KV io_uring queue depth");
 
 #undef NB_ARG_INT32
 #undef NB_ARG_UINT32
@@ -735,6 +743,8 @@ isValidStorageInitiatorSeg(const std::string &backend,
 std::string xferBenchConfig::doca_memos_device_name = "/dev/nvme0n1";
 int xferBenchConfig::doca_memos_num_tasks = 8192;
 std::string xferBenchConfig::doca_memos_nguid = "";
+std::string xferBenchConfig::nvme_kv_device_name = "";
+int xferBenchConfig::nvme_kv_queue_depth = 256;
 
 int
 xferBenchConfig::parseConfig(int argc, char *argv[]) {
@@ -902,6 +912,30 @@ xferBenchConfig::loadParams(void) {
             // plugin verifies retrieved data internally on READ instead.
             if (NB_ARG(check_consistency)) {
                 std::cerr << "DOCA_MEMOS backend does not support --check_consistency" << std::endl;
+                return -1;
+            }
+        }
+
+        // Load NVME_KV-specific configurations if backend is NVME_KV
+        if (backend == XFERBENCH_BACKEND_NVME_KV) {
+            nvme_kv_device_name = NB_ARG(nvme_kv_device_name);
+            nvme_kv_queue_depth = NB_ARG(nvme_kv_queue_depth);
+
+            // No default: a Store sent to a namespace that is not Key Value
+            // would write blocks, so the device is never guessed.
+            if (nvme_kv_device_name.empty()) {
+                std::cerr << "NVME_KV backend needs --nvme_kv_device_name" << std::endl;
+                return -1;
+            }
+            if (nvme_kv_queue_depth <= 0) {
+                std::cerr << "--nvme_kv_queue_depth must be greater than 0" << std::endl;
+                return -1;
+            }
+            // As for DOCA_MEMOS: the generic check reads back through object
+            // helpers a Key Value namespace does not have. A retrieve fails
+            // when the stored value is not the length that was written.
+            if (NB_ARG(check_consistency)) {
+                std::cerr << "NVME_KV backend does not support --check_consistency" << std::endl;
                 return -1;
             }
         }
@@ -1366,7 +1400,7 @@ xferBenchConfig::printConfig() {
         printOption(
             "Backend "
             "(--backend=[UCX,GDS,GDS_MT,AIS,POSIX,MOONCAKE,HF3FS,OBJ,REDIS,WQS,GUSLI,AZURE_BLOB,"
-            "DOCA_MEMOS,DAOS])",
+            "DOCA_MEMOS,NVME_KV,DAOS])",
             backend);
         if (backend == XFERBENCH_BACKEND_DOCA_MEMOS) {
             printOption("Keys per thread (--memos_keys_per_thread)",
@@ -1598,6 +1632,11 @@ xferBenchConfig::isStorageBackend() {
     return std::any_of(backend_mems.begin(), backend_mems.end(), [](nixl_mem_t m) {
         return m == FILE_SEG || m == BLK_SEG || m == OBJ_SEG;
     });
+}
+
+bool
+xferBenchConfig::isKvBackend() {
+    return backend == XFERBENCH_BACKEND_DOCA_MEMOS || backend == XFERBENCH_BACKEND_NVME_KV;
 }
 
 bool
