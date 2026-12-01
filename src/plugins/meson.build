@@ -177,6 +177,29 @@ if enabled_plugins.get('DOCA_MEMOS')
     subdir('doca_memos')
 endif
 
+# NVMe Key Value over io_uring passthrough. Beyond the kernel's own headers it
+# needs liburing only, so it builds wherever the POSIX plugin's io_uring queue
+# does: no vendor SDK and no particular hardware.
+if enabled_plugins.get('NVME_KV')
+    # A passthrough command needs the 128-byte SQE and the 32-byte CQE of
+    # liburing 2.2; an older liburing has io_uring and not these.
+    has_io_uring_cmd = false
+    if has_io_uring
+        if io_uring_dep.type_name() == 'internal'
+            has_io_uring_cmd = cpp.has_header_symbol('liburing.h', 'IORING_SETUP_SQE128',
+                include_directories: subproject('liburing').get_variable('inc'))
+        else
+            has_io_uring_cmd = cpp.has_header_symbol('liburing.h', 'IORING_SETUP_SQE128',
+                                                     dependencies: [io_uring_dep])
+        endif
+    endif
+    if not has_io_uring_cmd and is_explicit_enable
+        error('NVME_KV plugin requested but liburing 2.2 or later was not found')
+    elif has_io_uring_cmd
+        subdir('nvme_kv')
+    endif
+endif
+
 subdir('telemetry')
 
 if nixl_trace_enabled
