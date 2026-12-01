@@ -7,7 +7,11 @@ Each test binary is run as a subprocess with a timeout.  Results are written as
 JSON using the same Reporter format as rocm_wheel_smoke_test.py so the existing
 rocm-wheels results pipeline picks them up without changes.
 
+With --logs-dir, everything each binary prints is kept there as <check>.log,
+whether it passes, fails or is stopped at the timeout.
+
     rocm_wheel_unit_test.py --tests-dir DIR [--json-out FILE] [--timeout S]
+                            [--logs-dir DIR]
 """
 
 from __future__ import annotations
@@ -16,8 +20,11 @@ import argparse
 import functools
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Callable, Optional
 
@@ -112,33 +119,119 @@ class CheckFailed(Exception):
     pass
 
 
+# How many failed gtest names a result line carries; the log has them all.
+MAX_NAMED = 8
+
+# A line of NIXL's log, "E1201 15:43:05.986837    1824 file.cpp:244] ...".
+# Tests that pass print these too, so one is not what a passing binary said.
+LOG_LINE = re.compile(r"[IWEF]\d{4} \d\d:\d\d:\d\d\.\d+ ")
+
+# A binary writing to a file buffers its output, and what is in the buffer is
+# lost when the binary is killed at the timeout. stdbuf, where there is one,
+# makes it write line by line.
+LINE_BUFFERED = ["stdbuf", "-oL", "-eL"] if shutil.which("stdbuf") else []
+
+
+def failed_tests(lines: list[str]) -> list[str]:
+    """The tests a gtest binary reported as failed, in order, each once."""
+    names: list[str] = []
+    for line in lines:
+        if not line.startswith("[  FAILED  ]"):
+            continue
+        # "[  FAILED  ] Suite.Name (12 ms)", "[  FAILED  ] Suite.Name, where ..."
+        # and the summary's "[  FAILED  ] 2 tests, listed below:".
+        name = line[len("[  FAILED  ]") :].split(",")[0].split("(")[0].strip()
+        if "." in name and name not in names:
+            names.append(name)
+    return names
+
+
+def running_test(lines: list[str]) -> str:
+    """The gtest test that had started and not finished, or ''."""
+    current = ""
+    for line in lines:
+        if line.startswith("[ RUN      ]"):
+            current = line[len("[ RUN      ]") :].strip()
+        elif line.startswith(("[       OK ]", "[  FAILED  ]", "[  SKIPPED ]")):
+            current = ""
+    return current
+
+
+def describe_failure(lines: list[str]) -> str:
+    """What to say about a binary that failed, from everything it printed."""
+    names = failed_tests(lines)
+    if names:
+        more = len(names) - MAX_NAMED
+        listed = ", ".join(names[:MAX_NAMED]) + (
+            f" and {more} more" if more > 0 else ""
+        )
+        return f"{len(names)} failed: {listed}"
+    return " | ".join(lines[-5:]) if lines else "(no output)"
+
+
 def run_binary(
     path: str,
     args: Optional[list[str]] = None,
     env: Optional[dict[str, str]] = None,
     timeout: int = 120,
+    log: Optional[str] = None,
 ) -> str:
-    """Run a test binary and return a brief result string; raise CheckFailed on failure."""
+    """Run a test binary and return a brief result string; raise CheckFailed on failure.
+
+    Everything the binary prints goes to the file @a log as it is printed, so a
+    binary that fails or is stopped at the timeout leaves all of it behind.
+    """
     cmd = [path] + (args or [])
     merged_env = {**os.environ, **(env or {})}
-    try:
-        result = subprocess.run(
-            cmd,
-            env=merged_env,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
+    scratch = None
+    if log is None:
+        scratch = tempfile.NamedTemporaryFile(
+            prefix="unit-", suffix=".log", delete=False
         )
-    except subprocess.TimeoutExpired:
-        raise CheckFailed(f"timed out after {timeout}s")
-    if result.returncode != 0:
-        tail = (result.stdout + result.stderr).strip().splitlines()
-        snippet = " | ".join(tail[-5:]) if tail else "(no output)"
-        raise CheckFailed(f"exit {result.returncode}: {snippet}")
-    lines = result.stdout.strip().splitlines()
+        scratch.close()
+        log = scratch.name
+    try:
+        timed_out = False
+        code = 0
+        with open(log, "wb") as out:
+            out.write(f"$ {' '.join(cmd)}\n".encode())
+            out.flush()
+            try:
+                code = subprocess.run(
+                    LINE_BUFFERED + cmd,
+                    env=merged_env,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    timeout=timeout,
+                ).returncode
+            except subprocess.TimeoutExpired:
+                timed_out = True
+            out.write(
+                (
+                    f"$ stopped at the {timeout}s timeout\n"
+                    if timed_out
+                    else f"$ exit {code}\n"
+                ).encode()
+            )
+        with open(log, encoding="utf-8", errors="replace") as fh:
+            lines = [line for line in fh.read().splitlines()[1:-1] if line.strip()]
+    finally:
+        if scratch is not None:
+            os.unlink(scratch.name)
+    if timed_out:
+        test = running_test(lines)
+        where = (
+            f"in {test}"
+            if test
+            else (f"after: {lines[-1]}" if lines else "(no output)")
+        )
+        raise CheckFailed(f"timed out after {timeout}s {where}")
+    if code != 0:
+        raise CheckFailed(f"exit {code}: {describe_failure(lines)}")
     # A gtest binary ends with its skipped and disabled tests; report the count.
     passed = [line for line in lines if line.startswith("[  PASSED  ]")]
-    return (passed or lines or ["exit 0"])[-1]
+    said = [line for line in lines if not LOG_LINE.match(line)]
+    return (passed or said or ["exit 0"])[-1]
 
 
 # One guest test that depends on the network it runs in: it expects a connect
@@ -167,28 +260,48 @@ BINARIES: list[tuple[str, list[str]]] = [
 ]
 
 
-def check_binary(tests_dir: str, command: list[str], timeout: int) -> str:
+def log_path(logs_dir: Optional[str], name: str) -> Optional[str]:
+    return os.path.join(logs_dir, f"{name}.log") if logs_dir else None
+
+
+def check_binary(
+    tests_dir: str,
+    command: list[str],
+    timeout: int,
+    log: Optional[str] = None,
+) -> str:
     env = {"UCX_ROCM_COPY_SIGPOOL_MAX_ELEMS": "32768"}
     return run_binary(
         os.path.join(tests_dir, "bin", command[0]),
         args=command[1:],
         env=env,
         timeout=timeout,
+        log=log,
     )
 
 
-def check_nixl_test(tests_dir: str, timeout: int, port: int = 18515) -> str:
+def check_nixl_test(
+    tests_dir: str,
+    timeout: int,
+    port: int = 18515,
+    logs_dir: Optional[str] = None,
+) -> str:
     """nixl_test as a target and an initiator talking over loopback."""
     binary = os.path.join(tests_dir, "bin", "nixl_test")
-    target = subprocess.Popen(
-        [binary, "target", "127.0.0.1", str(port)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    target_log = log_path(logs_dir, "nixl_test.target") or os.devnull
+    with open(target_log, "wb") as out:
+        target = subprocess.Popen(
+            [binary, "target", "127.0.0.1", str(port)],
+            stdout=out,
+            stderr=subprocess.STDOUT,
+        )
     try:
         time.sleep(3)
         detail = run_binary(
-            binary, args=["initiator", "127.0.0.1", str(port)], timeout=timeout
+            binary,
+            args=["initiator", "127.0.0.1", str(port)],
+            timeout=timeout,
+            log=log_path(logs_dir, "nixl_test"),
         )
         try:
             code = target.wait(timeout=timeout)
@@ -220,6 +333,11 @@ def parse_args() -> argparse.Namespace:
         default=600,
         help="Per-binary timeout in seconds (default: 600).",
     )
+    p.add_argument(
+        "--logs-dir",
+        metavar="DIR",
+        help="Keep everything each binary prints here, as <check>.log.",
+    )
     return p.parse_args()
 
 
@@ -232,11 +350,29 @@ def main() -> int:
         json_out=args.json_out,
     )
 
+    logs_dir = os.path.abspath(args.logs_dir) if args.logs_dir else None
+    if logs_dir:
+        os.makedirs(logs_dir, exist_ok=True)
+
     checks: list[tuple[str, Callable[[], str]]] = [
-        (name, functools.partial(check_binary, tests_dir, command, args.timeout))
+        (
+            name,
+            functools.partial(
+                check_binary,
+                tests_dir,
+                command,
+                args.timeout,
+                log_path(logs_dir, name),
+            ),
+        )
         for name, command in BINARIES
     ]
-    checks.append(("nixl_test", lambda: check_nixl_test(tests_dir, args.timeout)))
+    checks.append(
+        (
+            "nixl_test",
+            lambda: check_nixl_test(tests_dir, args.timeout, logs_dir=logs_dir),
+        )
+    )
 
     for name, fn in checks:
         reporter.run(name, fn)

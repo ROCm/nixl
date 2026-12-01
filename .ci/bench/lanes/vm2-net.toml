@@ -48,6 +48,12 @@ mem = ["DD", "VV"]
 [[case.when]]
 match = { mem = "DD" }
 set = { sentinel = true }
+# E1: after each row the target reads the batch back from the emulated GPU to
+# check it, while the initiator waits 15 s at most. Past 256 KiB blocks that
+# read-back has outlasted the wait on most nights. See amd-bench.md.
+[[case.when]]
+match = { mem = "VV" }
+set = { flags = { max_block_size = 262144 } }
 
 [[case]]
 key = "vm2-net/ucx/rc/{mem}/WRITE/N-r"
@@ -64,6 +70,12 @@ mem = ["DD", "VV"]
 [[case.when]]
 match = { mem = "DD" }
 set = { sentinel = true }
+# E1: after each row the target reads the batch back from the emulated GPU to
+# check it, while the initiator waits 15 s at most. Past 256 KiB blocks that
+# read-back has outlasted the wait on most nights. See amd-bench.md.
+[[case.when]]
+match = { mem = "VV" }
+set = { flags = { max_block_size = 262144 } }
 
 [[case]]
 key = "vm2-net/ucx/rc/DD/WRITE/B"
@@ -123,7 +135,7 @@ tgt_mem = "VRAM"
 attach = "net-rdma"
 tier = "weekly"
 timeout_s = 360
-flags = { total_buffer_size = 33554432 }
+flags = { total_buffer_size = 33554432, max_block_size = 262144 }
 
 # S transfers for about 63 ms here, 80 iterations of 0.8 ms (one is a batch
 # of 4 blocks), in a process that lives 6 s. This warm-up lasts about 13 s,
