@@ -808,6 +808,10 @@ void nixlPluginManager::registerBuiltinPlugins() {
     NIXL_REGISTER_STATIC_PLUGIN(Backend, DOCA_MEMOS)
 #endif
 
+#ifdef STATIC_PLUGIN_NVME_KV
+    NIXL_REGISTER_STATIC_PLUGIN(Backend, NVME_KV)
+#endif
+
     NIXL_REGISTER_STATIC_PLUGIN(Telemetry, BUFFER)
     NIXL_REGISTER_STATIC_PLUGIN(Telemetry, NOP)
 }
