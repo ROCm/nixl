@@ -53,6 +53,10 @@ if 'WQS' in static_plugins
     nixl_lib_deps += [ wqs_backend_interface ]
 endif
 
+if is_variable('nvme_kv_backend_interface') and 'NVME_KV' in static_plugins
+    nixl_lib_deps += [ nvme_kv_backend_interface ]
+endif
+
 if 'DAOS' in static_plugins
     nixl_lib_deps += [ daos_backend_interface ]
 endif
