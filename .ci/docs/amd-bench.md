@@ -136,7 +136,7 @@ there, see [Publishing](#publishing). Neither can change the result of
 
 | Lane | Runs in | Env template | Offers at most | Tiers |
 | --- | --- | --- | --- | --- |
-| `bench-container` | An `ubuntu:24.04` job container with the ROCm runtime and `seccomp=unconfined`, no GPU. One job per ROCm version in the nixlbench wheel. | `gha-container` | `io_uring`, `redis` | `pr`, `nightly` |
+| `bench-container` | An `ubuntu:24.04` job container with the ROCm runtime and `seccomp=unconfined`, no GPU. One job per ROCm version in the nixlbench wheel. | `gha-container` | `io_uring`, `redis`, `s3` | `pr`, `nightly` |
 | `vm1-local` | One rocjitsu guest with two spare NVMe drives ([`fleet-overlay-bench-local.xml`](../rocjitsu/fleet-overlay-bench-local.xml)): ext4 on the first, the second raw. | `gha-kvm-vm1` | `blkdev`, `gpu`, `io_uring` | `pr`, `nightly` |
 | `vm2-net` | Two guests on the rocm-ernic mesh ([`fleet-overlay-bench-net.xml`](../rocjitsu/fleet-overlay-bench-net.xml)). | `gha-kvm-vm2` | `gpu`, `rdma`, `two_hosts` | `nightly` |
 | `vm1-loop` | One guest and the rocm-ernic `loopback` backend ([`fleet-overlay-backends.xml`](../rocjitsu/fleet-overlay-backends.xml)). | `gha-kvm-vm1-loopback` | `gpu`, `rdma` | `nightly` |
@@ -171,7 +171,7 @@ recorded as `skip` with the reason `env`, and the lane goes on:
 | --- | --- | --- |
 | `io_uring` | `io_uring_setup` is refused in the job container. | POSIX with `URING` |
 | `redis` | `redis-server` could not be installed or does not answer. | REDIS |
-| `s3` | Always: no S3 server is started until one is chosen (E20). | OBJ |
+| `s3` | versitygw or the `aws` command could not be installed, or the server does not answer or does not hold the bucket. | OBJ |
 | `gpu` | The GPU firmware or `amdgpu` could not be loaded in a guest. | Every case with VRAM, and AIS |
 | `blkdev` | The guest has one spare drive only, or its user cannot keep access to the raw device. | GUSLI |
 | `rdma` | The RDMA device of a guest could not be named `ernic0`, or its port is not active. In `vm2-net` the tcp cases still run. | UCX over rc and ud |
@@ -942,7 +942,7 @@ answer and the URL of the run it came from.
 | E8 | Does `libplugin_LIBFABRIC.so` load in each environment, which libfabric does it resolve, and which interface does it bind across guests? | No probe yet; needs the NIXL and nixlbench wheels. | not yet run |
 | E10 | For `nvmeof`: is the TAP needed; does `ip=` on the guest's subnet work, and with which neighbour address; does the multi-namespace grammar parse; do the LBA and KV namespaces appear? | `probes=ernic-backend-nvmeof`. Two NIC servers with different backends in one guest are not covered. | No TAP is needed. `ip=192.168.100.1` works with a static neighbour entry; the target answers no ARP, so any link-layer address does (`02:00:00:00:c0:01` was used). Three namespaces parse and appear; a 1 MiB O_DIRECT write reads back on both LBA namespaces; the KV namespace has a generic node only (run 44649409003). |
 | E19 | Does `--security-opt seccomp=unconfined` in a job container's options enable io_uring on hosted runners? | `probes=container-uring`. | Yes. `io_uring_setup` fails with EPERM under the default profile and works with `seccomp=unconfined` (run 44649409003). |
-| E20 | Which S3 server suits the container lanes: versitygw, Garage or SeaweedFS, or a frozen MinIO binary? | No probe yet; needs nixlbench. | not yet run |
+| E20 | Which S3 server suits the container lanes: versitygw, Garage or SeaweedFS, or a frozen MinIO binary? | By hand, in an `ubuntu:24.04` container set up as the `bench-container` job is, with the wheels of a nightly. | versitygw. With 1.11.0 and awscli 1.46.3 the eight OBJ cases of `bench-container` pass, `std` and `crt`, S and N, data checked (ROCm 10.2, wheels of run 46696402957). The others were not tried. `bench-container` starts it since. |
 
 The `ernic-backend` job also records what the override depends on:
 

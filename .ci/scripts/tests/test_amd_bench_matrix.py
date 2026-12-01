@@ -73,7 +73,7 @@ JOB = "@job"
 # Per env class: the most its template may claim to provide, and the keys
 # whose value only the lane job knows.
 TEMPLATES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    "gha-container": (frozenset(("io_uring", "redis")), frozenset()),
+    "gha-container": (frozenset(("io_uring", "redis", "s3")), frozenset()),
     "gha-kvm-vm1": (
         frozenset(("blkdev", "gpu", "io_uring")),
         frozenset(("hosts.guest.ssh_config", "vars.gusli_blkdev")),
@@ -112,7 +112,7 @@ ROCM_RE = re.compile(
     r"/opt/rocm|ROCM_PATH|\bcore-\d+\.\d+|rocm[\s_/-]*\d+[._]\d+", re.IGNORECASE
 )
 # Needs of active cases that no job sets up yet: those cases end as skip/env.
-NEVER_PROVIDED = {"bench-container": {"s3"}}
+NEVER_PROVIDED: dict[str, set[str]] = {}
 # The LBA-STD and KV-STD sets of plan section 2.5.
 LBA_STD = {"S": 21, "N": 4}
 KV_STD = 11

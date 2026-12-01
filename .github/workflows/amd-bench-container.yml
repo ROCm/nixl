@@ -5,16 +5,18 @@ name: AMD Bench - Container Lane
 
 # Runs the bench-container lane of .ci/bench: nixlbench from the nixlbench-rocm
 # wheel in an ubuntu:24.04 job container with the ROCm runtime and no GPU.
-# The job starts a Redis server and, with seccomp unconfined, offers io_uring.
-# It starts no S3 server and no etcd, so the cases that need one end as
-# skip/env. The records and the diagnostics are uploaded as artifacts; nothing
-# is published. See .ci/docs/amd-bench.md.
+# The job starts a Redis server and an S3 server (versitygw) and, with seccomp
+# unconfined, offers io_uring. A service that does not come up is withheld,
+# and the cases that need it end as skip/env; so do those that need etcd,
+# which the job does not start. The records and the diagnostics are uploaded
+# as artifacts; nothing is published. See .ci/docs/amd-bench.md.
 #
 # The scripts and the matrix are those of the commit this workflow runs at,
 # whatever source the wheels in the artifacts were built from.
 #
 # External dependencies besides the actions pinned below: the Ubuntu archive,
-# AMD's ROCm package repository and numpy from PyPI.
+# AMD's ROCm package repository, numpy and awscli from PyPI and the versitygw
+# release on GitHub, the last two at the versions pinned in the job's env.
 
 on:
   workflow_call:
@@ -97,6 +99,11 @@ jobs:
       # rest of the 45 minutes is for the last case, the end probes and the
       # uploads.
       BUDGET_S: 1980
+      # The S3 server of the OBJ cases: the release archive for Linux x86_64
+      # and its sha256 from the release's checksums.txt; move them together.
+      VERSITYGW_VERSION: 1.11.0
+      VERSITYGW_SHA256: 1f075c9dc92fef232f5b3c7465711ddc5e1b062b2b6df4a3bd246a4be5b35b52
+      AWSCLI_VERSION: 1.46.3
     steps:
     # First, and nothing else: the budget counts from here.
     - name: Start the lane's clock
@@ -182,6 +189,25 @@ jobs:
         export DEBIAN_FRONTEND=noninteractive
         apt-get install -y --no-install-recommends redis-server
 
+    # Without both the env file does not provide 's3': nixlbench puts, gets
+    # and removes the objects of an OBJ case with the aws command, so the
+    # server alone is not enough. The aws command has a venv of its own, away
+    # from the one the wheels are installed in.
+    - name: Install the S3 server and the AWS CLI
+      continue-on-error: true
+      run: |
+        set -euo pipefail
+        name="versitygw_v${VERSITYGW_VERSION}_Linux_x86_64"
+        curl -fsSL --retry 3 -o "/tmp/${name}.tar.gz" \
+          "https://github.com/versity/versitygw/releases/download/v${VERSITYGW_VERSION}/${name}.tar.gz"
+        echo "${VERSITYGW_SHA256}  /tmp/${name}.tar.gz" | sha256sum -c -
+        tar -xzf "/tmp/${name}.tar.gz" -C /usr/local/bin --strip-components=1 "${name}/versitygw"
+        versitygw --version
+        python3 -m venv /opt/awscli
+        /opt/awscli/bin/python -m pip install "awscli==${AWSCLI_VERSION}"
+        ln -sf /opt/awscli/bin/aws /usr/local/bin/aws
+        aws --version
+
     - name: Check out code
       uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       with:
@@ -258,8 +284,8 @@ jobs:
         bash .ci/scripts/amd_bench_guest.sh preflight "$VENV" "$ROCM_XY" "$BENCH_DIAG" 2>&1 \
           | tee "$BENCH_DIAG/preflight.txt"
 
-    # Neither can fail the job: what did not come up is withheld from the
-    # env file, and the cases that need it end as skip/env.
+    # None of them can fail the job: what did not come up is withheld from
+    # the env file, and the cases that need it end as skip/env.
     - name: Start the services
       run: |
         set -euo pipefail
@@ -293,6 +319,40 @@ jobs:
         if [ "$redis" != true ]; then
           echo "::warning title=AMD bench ${LANE}::no Redis server answers on 127.0.0.1:6379; the cases that need 'redis' end as skip/env"
           echo redis >> "$work/withhold"
+        fi
+
+        # The address, the bucket and the throwaway keys are those of
+        # .ci/bench/envs/gha-container.toml, and the region is the one
+        # nixlbench asks for when it is given none.
+        s3=false
+        s3cli() {
+          AWS_ACCESS_KEY_ID=ci AWS_SECRET_ACCESS_KEY=ci AWS_DEFAULT_REGION=eu-central-1 \
+            aws --endpoint-url http://127.0.0.1:9000 "$@"
+        }
+        if command -v versitygw >/dev/null && command -v aws >/dev/null; then
+          mkdir -p "$work/s3"
+          # In a session of its own, so that it outlives this step. Quiet,
+          # because it logs every request: half a million lines for the lane.
+          ROOT_ACCESS_KEY=ci ROOT_SECRET_KEY=ci setsid nohup versitygw --quiet \
+            --port 127.0.0.1:9000 --region eu-central-1 posix "$work/s3" \
+            > "$BENCH_DIAG/versitygw.log" 2>&1 < /dev/null &
+          for _ in $(seq 40); do
+            if s3cli s3 ls >/dev/null 2>&1; then
+              # The round trip nixlbench makes: a bucket that holds an object.
+              if s3cli s3 mb s3://nixlbench-bucket \
+                  && echo probe | s3cli s3 cp - s3://nixlbench-bucket/amd-bench-probe \
+                  && [ "$(s3cli s3 cp s3://nixlbench-bucket/amd-bench-probe -)" = probe ] \
+                  && s3cli s3 rm s3://nixlbench-bucket/amd-bench-probe; then
+                s3=true
+              fi
+              break
+            fi
+            sleep 0.5
+          done
+        fi
+        if [ "$s3" != true ]; then
+          echo "::warning title=AMD bench ${LANE}::no S3 server answers on 127.0.0.1:9000 or the aws command is missing; the cases that need 's3' end as skip/env"
+          echo s3 >> "$work/withhold"
         fi
 
     - name: Write the env file and the run-meta

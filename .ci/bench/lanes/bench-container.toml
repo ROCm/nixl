@@ -159,7 +159,8 @@ attach = "http"
 needs = ["s3"]
 role = "track"
 tier = "nightly"
-timeout_s = 300
+# crt READ took 191 to 262 s on GitHub's runners, 77 s on a workstation.
+timeout_s = 480
 [case.flags]
 obj_endpoint_override = "{s3_endpoint}"
 obj_scheme = "http"
