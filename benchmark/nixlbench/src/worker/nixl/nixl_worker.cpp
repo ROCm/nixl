@@ -424,6 +424,14 @@ xferBenchNixlWorker::xferBenchNixlWorker(const std::vector<std::string> &devices
         if (!xferBenchConfig::doca_memos_nguid.empty()) {
             std::cout << "  Namespace GUID: " << xferBenchConfig::doca_memos_nguid << std::endl;
         }
+    } else if (0 == xferBenchConfig::backend.compare(XFERBENCH_BACKEND_NVME_KV)) {
+        // Set NVME_KV backend parameters
+        backend_params["device_name"] = xferBenchConfig::nvme_kv_device_name;
+        backend_params["queue_depth"] = std::to_string(xferBenchConfig::nvme_kv_queue_depth);
+
+        std::cout << "NVME_KV backend initialized:" << std::endl;
+        std::cout << "  Device: " << xferBenchConfig::nvme_kv_device_name << std::endl;
+        std::cout << "  Queue depth: " << xferBenchConfig::nvme_kv_queue_depth << std::endl;
     } else if (0 == xferBenchConfig::backend.compare(XFERBENCH_BACKEND_UCCL)) {
         std::cout << "UCCL backend" << std::endl;
         backend_params["in_python"] = "0";
@@ -1223,7 +1231,7 @@ xferBenchNixlWorker::allocateMemory(int num_threads) {
             CHECK_NIXL_ERROR(agent->registerMem(desc_list, &opt_args), "registerMem failed");
             remote_regs_.emplace_back(*agent, backend_engine, OBJ_SEG, std::move(iov_list));
         }
-    } else if (xferBenchConfig::backend == XFERBENCH_BACKEND_DOCA_MEMOS) {
+    } else if (xferBenchConfig::isKvBackend()) {
         // Independent OS entropy keeps keys distinct across clients and runs,
         // even when all clients specify the same location-randomization seed.
         // Generate only at registration; prepopulation and reads reuse these IOVs.
@@ -1248,9 +1256,9 @@ xferBenchNixlWorker::allocateMemory(int num_threads) {
             total_keys += iov_list.size();
             remote_iovs.push_back(iov_list);
         }
-        std::cout << "DOCA_MEMOS: Registered " << total_keys << " keys across " << num_threads
-                  << " threads x " << num_devices << " devices x " << max_batch << " batch"
-                  << std::endl;
+        std::cout << xferBenchConfig::backend << ": Registered " << total_keys << " keys across "
+                  << num_threads << " threads x " << num_devices << " devices x " << max_batch
+                  << " batch" << std::endl;
     } else if (xferBenchConfig::isObjStorageBackend()) {
         buffer_size = xferBenchConfig::max_block_size;
 
@@ -1395,8 +1403,7 @@ xferBenchNixlWorker::allocateMemory(int num_threads) {
             }
 
             if (basic_desc) {
-                if (!remote_regs_.empty() &&
-                    xferBenchConfig::backend != XFERBENCH_BACKEND_DOCA_MEMOS) {
+                if (!remote_regs_.empty() && !xferBenchConfig::isKvBackend()) {
                     basic_desc.value().metaInfo = remote_regs_[list_idx].iovs()[i].metaInfo;
                 }
                 iov_list.push_back(basic_desc.value());
@@ -1453,8 +1460,9 @@ xferBenchNixlWorker::deallocateMemory(std::vector<std::vector<xferBenchIOV>> &io
     // Ordering: deregister remote regions before local ones
     // (remote registrations may reference local buffers).
 
-    // DOCA_MEMOS remote IOVs are stored separately from NixlMemRegion because
-    // the generic OBJ_SEG cleanup path calls rmObj, which DOCA_MEMOS doesn't support.
+    // The remote IOVs of a Key Value backend (DOCA_MEMOS, NVME_KV) are stored
+    // separately from NixlMemRegion because the generic OBJ_SEG cleanup path calls
+    // rmObj, which such a backend doesn't support.
     if (!remote_iovs.empty()) {
         nixl_opt_args_t opt_args;
         opt_args.backends.push_back(backend_engine);
@@ -1571,7 +1579,7 @@ xferBenchNixlWorker::exchangeIOV(const std::vector<std::vector<xferBenchIOV>> &l
             std::vector<xferBenchIOV> remote_iov_list;
             size_t num_devices = iov_list.size();
 
-            if (XFERBENCH_BACKEND_DOCA_MEMOS == xferBenchConfig::backend) {
+            if (xferBenchConfig::isKvBackend()) {
                 // allocateMemory() registers max_batch_size keys per device. The local
                 // list is device-major too, so each device's descriptors cycle through
                 // that device's keys. Smaller batches use a prefix of them.
@@ -1579,7 +1587,7 @@ xferBenchNixlWorker::exchangeIOV(const std::vector<std::vector<xferBenchIOV>> &l
                 const size_t keys_per_dev = xferBenchConfig::max_batch_size;
                 const size_t num_devs = keys.size() / keys_per_dev;
                 if (num_devs == 0 || iov_list.size() % num_devs != 0) {
-                    std::cerr << "DOCA_MEMOS: local IOV count " << iov_list.size()
+                    std::cerr << xferBenchConfig::backend << ": local IOV count " << iov_list.size()
                               << " does not split across " << num_devs << " devices" << std::endl;
                     std::exit(EXIT_FAILURE);
                 }
@@ -2500,14 +2508,14 @@ xferBenchNixlWorker::transfer(size_t block_size,
         return std::variant<xferBenchStats, int>(-1);
     }
 
-    // For DOCA_MEMOS READ: pre-populate keys by writing them first with the correct block_size.
-    // DOCA_MEMOS stores exact key-value pairs; a retrieve fails with IO_FAILED if the stored
+    // For a Key Value backend's READ: pre-populate keys by writing them first with the correct
+    // block_size. Such a backend stores exact key-value pairs; a retrieve fails if the stored
     // value length doesn't match the read buffer length. This mirrors fio's approach of
     // running a write job before the read job.
-    if (xferBenchConfig::backend == XFERBENCH_BACKEND_DOCA_MEMOS &&
-        xferBenchConfig::op_type == XFERBENCH_OP_READ) {
+    if (xferBenchConfig::isKvBackend() && xferBenchConfig::op_type == XFERBENCH_OP_READ) {
+        const std::string &kv = xferBenchConfig::backend;
         xferBenchStats prepop_stats;
-        std::cout << "DOCA_MEMOS: Pre-populating keys with " << block_size
+        std::cout << kv << ": Pre-populating keys with " << block_size
                   << " byte values before READ test..." << std::endl;
 
         ret = execTransfer(agent,
@@ -2519,14 +2527,14 @@ xferBenchNixlWorker::transfer(size_t block_size,
                            xferBenchConfig::num_threads,
                            prepop_stats);
         if (ret < 0) {
-            std::cerr << "DOCA_MEMOS: Failed to pre-populate keys for READ (block_size="
-                      << block_size << ")" << std::endl;
+            std::cerr << kv << ": Failed to pre-populate keys for READ (block_size=" << block_size
+                      << ")" << std::endl;
             return std::variant<xferBenchStats, int>(ret);
         }
-        std::cout << "DOCA_MEMOS: Key pre-population complete" << std::endl;
+        std::cout << kv << ": Key pre-population complete" << std::endl;
 
         // Verify pre-population by retrieving each object
-        std::cout << "DOCA_MEMOS: Verifying pre-populated keys..." << std::endl;
+        std::cout << kv << ": Verifying pre-populated keys..." << std::endl;
         xferBenchStats verify_stats;
         ret = execTransfer(agent,
                            backend_engine,
@@ -2537,13 +2545,13 @@ xferBenchNixlWorker::transfer(size_t block_size,
                            xferBenchConfig::num_threads,
                            verify_stats);
         if (ret < 0) {
-            std::cerr << "DOCA_MEMOS: Verification failed - retrieve operations failed after "
+            std::cerr << kv
+                      << ": Verification failed - retrieve operations failed after "
                          "pre-population (block_size="
                       << block_size << ")" << std::endl;
             return std::variant<xferBenchStats, int>(ret);
         }
-        std::cout << "DOCA_MEMOS: Verification complete - all keys verified successfully"
-                  << std::endl;
+        std::cout << kv << ": Verification complete - all keys verified successfully" << std::endl;
     }
 
     // Reduce skip by 10x for large block sizes

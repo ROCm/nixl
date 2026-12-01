@@ -904,6 +904,24 @@ verification, and timed iterations; separate runs generate new keys. This does n
 hash-library dependency or change the DOCA_MEMOS backend. Confirm placement with per-target
 counters when measuring a distributed deployment; random keys alone do not verify routing.
 
+**NVME_KV (NVMe Key Value namespace):**
+
+NVME_KV takes the generic device of an NVMe Key Value namespace, which has no default: a
+store sent to a namespace that is not Key Value would write blocks, and the backend refuses
+one. It uses the object keys described for DOCA_MEMOS above and the same READ
+prepopulation. `--check_consistency` is not supported; a retrieve fails when the stored
+value is not the length that was written.
+
+```bash
+# Store values from host memory, then from GPU memory
+./nixlbench --backend NVME_KV --nvme_kv_device_name /dev/ng0n1 --op_type WRITE
+./nixlbench --backend NVME_KV --nvme_kv_device_name /dev/ng0n1 --op_type WRITE \
+    --initiator_seg_type VRAM
+
+# Retrieve them; the keys are written first, at each block size
+./nixlbench --backend NVME_KV --nvme_kv_device_name /dev/ng0n1 --op_type READ
+```
+
 **GDS (GPU Direct Storage):**
 ```bash
 # Basic GDS benchmark (no ETCD needed for single instance)
