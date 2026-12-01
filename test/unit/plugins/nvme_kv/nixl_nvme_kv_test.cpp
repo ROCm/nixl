@@ -7,12 +7,18 @@
 // the NVME_KV plugin. It needs such a namespace, so it is not run by `meson
 // test`:
 //
-//   nixl_nvme_kv_test /dev/ngXnY [--vram]
+//   nixl_nvme_kv_test /dev/ngXnY [--vram] [--soak N]
+//
+// With --soak it then stores and retrieves N more times, new data each time
+// into a cleared buffer, so that a transfer reported complete before the
+// device answered shows as a value that is not the one stored.
 //
 // It writes keys to the namespace it is given and to nothing else. The plugin
 // refuses a namespace that is not a Key Value one.
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -212,7 +218,9 @@ testVram(nixlAgent &agent, nixlBackendH *backend) {
     if (cudaMalloc(&dev_out, value_len) != cudaSuccess ||
         cudaMalloc(&dev_in, value_len) != cudaSuccess ||
         cudaMemcpy(dev_out, out.data(), value_len, cudaMemcpyHostToDevice) != cudaSuccess ||
-        cudaMemset(dev_in, 0, value_len) != cudaSuccess) {
+        cudaMemset(dev_in, 0, value_len) != cudaSuccess ||
+        // A fill need not be done when the call returns.
+        cudaDeviceSynchronize() != cudaSuccess) {
         check(false, "vram: allocate and fill two buffers on the GPU");
         return;
     }
@@ -235,16 +243,144 @@ testVram(nixlAgent &agent, nixlBackendH *backend) {
 }
 #endif
 
+/**
+ * @a rounds of store, retrieve and compare on four keys, with data that
+ * differs every round and a read buffer that is cleared before each retrieve.
+ */
+void
+soak(nixlAgent &agent, nixlBackendH *backend, nixl_mem_t mem, size_t rounds) {
+    const size_t count = 4;
+    const size_t len = 64 * 1024;
+    const std::string what = std::string(mem == VRAM_SEG ? "vram" : "host") + " soak";
+    std::vector<std::vector<uint8_t>> out(count, std::vector<uint8_t>(len));
+    std::vector<std::vector<uint8_t>> in(count, std::vector<uint8_t>(len));
+    std::vector<void *> out_ptr(count), in_ptr(count);
+    std::vector<std::pair<void *, size_t>> out_values, in_values;
+    std::vector<keyDesc> keys;
+    bool ready = true;
+    for (size_t i = 0; i < count; ++i) {
+        out_ptr[i] = nullptr;
+        in_ptr[i] = in[i].data();
+#ifdef HAVE_CUDA
+        if (mem == VRAM_SEG) {
+            ready = ready && cudaMalloc(&out_ptr[i], len) == cudaSuccess &&
+                cudaMalloc(&in_ptr[i], len) == cudaSuccess;
+        }
+#endif
+        keys.push_back({3000 + i, ""});
+    }
+    if (!ready) {
+        check(false, what + ": allocate buffers on the GPU");
+        return;
+    }
+
+    size_t wrong = 0;
+    size_t failed = 0;
+    bool registered = false;
+    for (size_t round = 0; round < rounds && wrong == 0 && failed == 0; ++round) {
+        for (size_t i = 0; i < count; ++i) {
+            // In place: the buffers are registered once, by address.
+            const auto fresh = pattern(len, static_cast<uint8_t>(round * count + i + 1));
+            std::copy(fresh.begin(), fresh.end(), out[i].begin());
+            // The round number too, so that no two rounds store the same bytes.
+            memcpy(out[i].data(), &round, sizeof(round));
+            std::fill(in[i].begin(), in[i].end(), 0);
+            if (mem == DRAM_SEG) {
+                out_ptr[i] = out[i].data();
+            }
+#ifdef HAVE_CUDA
+            if (mem == VRAM_SEG) {
+                ready = ready &&
+                    cudaMemcpy(out_ptr[i], out[i].data(), len, cudaMemcpyHostToDevice) ==
+                        cudaSuccess &&
+                    cudaMemset(in_ptr[i], 0, len) == cudaSuccess;
+            }
+#endif
+        }
+#ifdef HAVE_CUDA
+        // A fill need not be done when the call returns, and one that lands
+        // after the retrieve would clear what was retrieved.
+        if (mem == VRAM_SEG) {
+            ready = ready && cudaDeviceSynchronize() == cudaSuccess;
+        }
+#endif
+        if (!registered) {
+            // Host buffers are filled in place, so their addresses are fixed
+            // from the first round on.
+            for (size_t i = 0; i < count; ++i) {
+                out_values.emplace_back(out_ptr[i], len);
+                in_values.emplace_back(in_ptr[i], len);
+            }
+            registered = registerKeys(agent, backend, keys, true) == NIXL_SUCCESS &&
+                registerValues(agent, backend, mem, out_values, true) == NIXL_SUCCESS &&
+                registerValues(agent, backend, mem, in_values, true) == NIXL_SUCCESS;
+            if (!registered) {
+                check(false, what + ": register the keys and buffers");
+                return;
+            }
+        }
+        if (!ready || transfer(agent, backend, NIXL_WRITE, mem, out_values, keys) != NIXL_SUCCESS ||
+            transfer(agent, backend, NIXL_READ, mem, in_values, keys) != NIXL_SUCCESS) {
+            ++failed;
+            break;
+        }
+        for (size_t i = 0; i < count; ++i) {
+#ifdef HAVE_CUDA
+            if (mem == VRAM_SEG &&
+                cudaMemcpy(in[i].data(), in_ptr[i], len, cudaMemcpyDeviceToHost) != cudaSuccess) {
+                ++failed;
+            }
+#endif
+            if (in[i] != out[i]) {
+                const auto at = std::mismatch(in[i].begin(), in[i].end(), out[i].begin());
+                std::cout << what << ": round " << round << ", value " << i << " differs first at "
+                          << (at.first - in[i].begin()) << ": got " << int(*at.first) << ", stored "
+                          << int(*at.second) << std::endl;
+                ++wrong;
+            }
+        }
+    }
+    check(failed == 0 && wrong == 0,
+          what + ": " + std::to_string(rounds) +
+              " rounds of 4 values of 64 KiB, each retrieved as "
+              "stored (" +
+              std::to_string(wrong) + " wrong, " + std::to_string(failed) + " failed)");
+    registerValues(agent, backend, mem, out_values, false);
+    registerValues(agent, backend, mem, in_values, false);
+    registerKeys(agent, backend, keys, false);
+#ifdef HAVE_CUDA
+    if (mem == VRAM_SEG) {
+        for (size_t i = 0; i < count; ++i) {
+            (void)cudaFree(out_ptr[i]);
+            (void)cudaFree(in_ptr[i]);
+        }
+    }
+#endif
+}
+
 } // namespace
 
 int
 main(int argc, char **argv) {
-    if (argc < 2 || argc > 3 || (argc == 3 && std::string(argv[2]) != "--vram")) {
-        std::cerr << "usage: " << argv[0] << " /dev/ngXnY [--vram]" << std::endl;
+    bool vram = false;
+    size_t rounds = 0;
+    bool usage = argc < 2;
+    for (int i = 2; i < argc && !usage; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--vram") {
+            vram = true;
+        } else if (arg == "--soak" && i + 1 < argc) {
+            rounds = strtoull(argv[++i], nullptr, 10);
+            usage = rounds == 0;
+        } else {
+            usage = true;
+        }
+    }
+    if (usage) {
+        std::cerr << "usage: " << argv[0] << " /dev/ngXnY [--vram] [--soak N]" << std::endl;
         return 2;
     }
     const std::string device = argv[1];
-    const bool vram = argc == 3;
 
     nixlAgentConfig cfg;
     cfg.useProgThread = false;
@@ -273,6 +409,14 @@ main(int argc, char **argv) {
         testVram(agent, backend);
 #else
         check(false, "vram: this build has no GPU runtime");
+#endif
+    }
+    if (rounds > 0) {
+        soak(agent, backend, DRAM_SEG, rounds);
+#ifdef HAVE_CUDA
+        if (vram) {
+            soak(agent, backend, VRAM_SEG, rounds);
+        }
 #endif
     }
 
