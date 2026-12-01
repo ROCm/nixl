@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+
+qemu-tool fleet overlay for the spdk-pcie job of amd-bench-probe.yml and,
+once it runs, the vm1-pcie lane of .github/workflows/amd-bench-vm.yml,
+layered over fleet-overlay-common.xml, which names the other images. One
+guest with an NVMe controller on its PCI bus that SPDK serves over vfio-user.
+-->
+<fleet xmlns="http://qemu-tool/fleet/1.0">
+  <vm-count>1</vm-count>
+  <vm-name-prefix>nixl-bench-pcie</vm-name-prefix>
+  <!-- One guest reached over its forwarded SSH port needs no inter-guest L2
+       path. -->
+  <ernic-tap>false</ernic-tap>
+  <!-- Built against the libvfio-user the QEMU of the common overlay is
+       (vfu.3719c3a), which is what it is held to; the tag is the one
+       xio.xml of the pinned qemu-tool names. Move it with that pin. -->
+  <spdk-image>docker.io/sbates130272/batesste-ci-images-ubuntu-spdk-libvfio-user-sbates-fork:20261119.gc3dd883-spdk.18d1d8d-vfu.3719c3a@sha256:b61d8c4f1269ae0578def86f62f579c346b09314a6c8291424e2578f5122539a</spdk-image>
+  <!-- A <devices> block takes the place of the per-VM counts, so the NIC and
+       the GPU the other one-guest lanes have are named here too. -->
+  <devices>
+    <server type='ernic' id='mesh'/>
+    <server type='rocjitsu' id='gpu0'/>
+    <!-- Two block namespaces: NSID 1 for a file system and NSID 2 a raw
+         block device. They are sparse files of 1 GiB in the server's
+         container, not memory: a runner reserves no hugepages, the server
+         then has a pool of 1024 MB for everything, and this file cannot
+         make it larger.
+         No Key Value namespace beside them. With one, the controller offers
+         more than one command set, Linux then wants each namespace to name
+         its own, and this SPDK names it for the Key Value one only: the
+         guest logs "Command set not reported for nsid:1" and makes no block
+         device. qemu-tool takes one SPDK server a guest, so the Key Value
+         cases need a boot of their own, with kv:mem alone, or an SPDK that
+         reports the command set of a block namespace.
+         The guest finds the controller by this serial number, never by its
+         index: QEMU's own NVMe is on the PCI bus too. -->
+    <server type='spdk' id='nvme'>
+      <namespaces>lba:aio:/var/tmp/nixl-fs.img,lba:aio:/var/tmp/nixl-raw.img</namespaces>
+      <serial>NIXL-SPDK-PCIE</serial>
+    </server>
+  </devices>
+</fleet>
