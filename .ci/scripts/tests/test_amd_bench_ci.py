@@ -1013,6 +1013,14 @@ class StackRenderTest(Scratch):
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         env = run.load_env(self.tmp / "amd-bench" / "env.json")
+        self.assertEqual(env.provides, ("redis", "s3"))
+        # A job whose S3 server did not come up withholds it as well.
+        done = self.render(
+            "bench-container",
+            {"withhold": ["io_uring", "s3"], "meta-set": ["runner_image=ubuntu:24.04"]},
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        env = run.load_env(self.tmp / "amd-bench" / "env.json")
         self.assertEqual(env.provides, ("redis",))
         done = self.render("vm1-local", {"env-set": ["hosts.guest.ssh_config=/t/cfg"]})
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
