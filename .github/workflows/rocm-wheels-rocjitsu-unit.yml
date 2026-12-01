@@ -213,6 +213,7 @@ jobs:
         python3 rocm_wheel_unit_test.py \
           --tests-dir "$HOME/nixl-unit" \
           --json-out unit-results.json \
+          --logs-dir unit-logs \
           2>&1 | tee unit-test.log
         GUEST
 
@@ -244,6 +245,10 @@ jobs:
           g 'sudo -n dmesg' > "$out/dmesg.txt" 2>&1 || true
           scp -F "$QEMU_TOOL_SSH_CONFIG" \
             guest:nixl-unit/unit-test.log \
+            "$out/" || true
+          # Everything each test binary printed, one file per check.
+          scp -r -F "$QEMU_TOOL_SSH_CONFIG" \
+            guest:nixl-unit/unit-logs \
             "$out/" || true
           # The guest expands $HOME, not this shell.
           # shellcheck disable=SC2016
