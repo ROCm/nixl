@@ -33,6 +33,10 @@ if enabled_plugins.get('POSIX')
     subdir('posix')
 endif
 
+if is_variable('nvme_kv_backend_interface')
+    subdir('nvme_kv')
+endif
+
 if enabled_plugins.get('DAOS')
     subdir('daos')
 endif
