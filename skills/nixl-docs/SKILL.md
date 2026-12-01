@@ -68,6 +68,7 @@ Transfer backends, etcd metadata exchange, telemetry events and exporters, NIXLB
 - [Azure Blob](../../fern/docs/pages/user-guide/backends/azure-blob.md): Azure Blob Storage backend for DRAM-to-object-storage transfers via Azure REST API.
 - [INFINIA](../../fern/docs/pages/user-guide/backends/infinia.md): DDN INFINIA backend for asynchronous transfers between DRAM or VRAM and object storage.
 - [DOCA_MEMOS](../../fern/docs/pages/user-guide/backends/doca-memos.md): DOCA_MEMOS backend for key-value transfers between DRAM and an NVMe KV device on BlueField.
+- [NVME_KV](../../fern/docs/pages/user-guide/backends/nvme-kv.md): NVME_KV backend for key-value transfers between DRAM or VRAM and any NVMe Key Value namespace, with no vendor SDK.
 - [GUSLI](../../fern/docs/pages/user-guide/backends/gusli.md): Block-level I/O backend for transfers between block storage devices and DRAM.
 - [Metadata Exchange with etcd](../../fern/docs/pages/user-guide/etcd-metadata-exchange.md): Configure etcd-based distributed metadata exchange for NIXL agents -- key prefix scheme, watcher lifecycle, and Prometheus integration.
 - [Telemetry Guide](../../fern/docs/pages/user-guide/telemetry.md): Understanding NIXL's telemetry system -- event types, metrics, configuration, and monitoring with Prometheus.
@@ -121,6 +122,7 @@ RDMA, GPU-initiated, and peer-to-peer transfer backends.
 File, block, object, and key-value storage backends.
 - [Azure Blob Storage Plugin](../../src/plugins/azure_blob/README.md): Azure Blob backend using Azure SDK, Entra ID, Azurite, and asynchronous blob I/O.
 - [DOCA_MEMOS Plugin](../../src/plugins/doca_memos/README.md): Build, configure, and troubleshoot the DOCA_MEMOS key-value plugin on BlueField.
+- [NVME_KV Plugin](../../src/plugins/nvme_kv/README.md): Build, configure, and test the vendor-neutral NVMe Key Value plugin over io_uring passthrough.
 - [GDS Plugin](../../src/plugins/cuda_gds/README.md): GPUDirect Storage GDS and GDS_MT backends using cuFile batch and TaskFlow engines.
 - [GUSLI Plugin](../../src/plugins/gusli/README.md): GUSLI client-server block I/O backend for shared-memory SPDK, networked, and kernel block devices.
 - [HF3FS Plugin](../../src/plugins/hf3fs/README.md): HF3FS backend using hf3fs_usrbio for 3FS file I/O and shared-memory transfers.

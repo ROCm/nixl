@@ -103,6 +103,9 @@ navigation:
           - page: DOCA_MEMOS
             slug: doca-memos
             path: ./docs/pages/user-guide/backends/doca-memos.md
+          - page: NVME_KV
+            slug: nvme-kv
+            path: ./docs/pages/user-guide/backends/nvme-kv.md
           - page: GUSLI
             path: ./docs/pages/user-guide/backends/gusli.md
       - section: NIXL Store
