@@ -112,6 +112,7 @@
 #define XFERBENCH_BACKEND_AZURE_BLOB "AZURE_BLOB"
 #define XFERBENCH_BACKEND_INFINIA "INFINIA"
 #define XFERBENCH_BACKEND_DOCA_MEMOS "DOCA_MEMOS"
+#define XFERBENCH_BACKEND_NVME_KV "NVME_KV"
 #define XFERBENCH_BACKEND_DAOS "DAOS"
 
 // POSIX API types
@@ -298,6 +299,12 @@ public:
     static std::string doca_memos_device_name;
     static int doca_memos_num_tasks;
     static std::string doca_memos_nguid;
+    static std::string nvme_kv_device_name;
+    static int nvme_kv_queue_depth;
+
+    /* A backend whose objects are the keys of an NVMe Key Value namespace. */
+    static bool
+    isKvBackend();
 
     /* Per-worker iterations and descriptor slots needed by either execution phase. */
     static xferBenchIterationPlan
