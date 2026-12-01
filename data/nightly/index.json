@@ -2,6 +2,69 @@
  "schema": 1,
  "runs": [
   {
+   "stamp": "20261201T033951Z",
+   "run_id": 46570098912,
+   "upstream_main_sha": "dfa5a6784c61723e10a178202a83924dc9490e6e",
+   "branches": [
+    {
+     "branch": "main",
+     "slug": "main",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "f697c5c42fb336af90d81a7625e259ba7bb35bcd"
+    },
+    {
+     "branch": "for-upstream/ci/rocm-image",
+     "slug": "for-upstream-ci-rocm-image",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "55dc7fe8dfde830591c4a6a9fe29563a69fd28e3"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf",
+     "slug": "for-upstream-feat-posix-uring-dmabuf",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "663a63c3119cf496b243e998505e01ed430e95a3"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf-queue",
+     "slug": "for-upstream-feat-posix-uring-dmabuf-queue",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "26c25ebdd35f72c2d745fb263f25c5557d5d94eb"
+    },
+    {
+     "branch": "for-upstream/feat/rocm-wheels",
+     "slug": "for-upstream-feat-rocm-wheels",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261201",
+     "sha": "4261d5df679f82797586cabdb8718bf350fbbb65"
+    },
+    {
+     "branch": "for-upstream/fix/libfabric-hip-nodiscard",
+     "slug": "for-upstream-fix-libfabric-hip-nodiscard",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "688febefba74dbdbc8421ce32be9e01b2f09fbd0"
+    },
+    {
+     "branch": "for-upstream/fix/rocm-import-without-torch",
+     "slug": "for-upstream-fix-rocm-import-without-torch",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "d300b75ab20e8ee7ed89c71c2e8258ef3828d491"
+    }
+   ]
+  },
+  {
    "stamp": "20261130T195522Z",
    "run_id": 46500414652,
    "upstream_main_sha": "f697c5c42fb336af90d81a7625e259ba7bb35bcd",
