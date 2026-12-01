@@ -313,6 +313,19 @@ number of `asio` failures at the top. **A DV or VD failure of this shape is
 E1, not a defect of the wheel.** The remedies are a smaller VRAM buffer in
 the profiles or a longer wait in nixlbench.
 
+The same wait ends a WRITE to VRAM that is checked. After each row the target
+copies the batch it received back from the emulated GPU to compare it, and
+the initiator, already on the next row or at the end of the run, waits for
+it. That copy is slow on the emulated GPU: 4 MiB (a batch of four 1 MiB
+blocks) has taken more than 15 seconds on some nights and 8 MiB on most, so
+the VV cases of N and N-r aborted after their 1 MiB to 4 MiB rows in 22 of 28
+runs, the target still copying when the initiator gave up. Those four cases
+(`vm1-local` and `vm2-net` over tcp, `vm1-loop` and `vm2-net` over rc) stop at
+256 KiB blocks for that reason, seven rows. Their DD partners keep the whole
+sweep, and the `vram-dram` ratios are taken over the rows both have. Take
+the limit out when nixlbench's wait can be set and the wheels branch has
+that option.
+
 ### Running it by hand
 
 Build the wheels, then benchmark that run:

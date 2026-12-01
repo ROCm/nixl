@@ -51,6 +51,12 @@ mem = ["DD", "VV"]
 [[case.when]]
 match = { mem = "DD" }
 set = { sentinel = true }
+# E1: after each row the target reads the batch back from the emulated GPU to
+# check it, while the initiator waits 15 s at most. Past 256 KiB blocks that
+# read-back has outlasted the wait on most nights. See amd-bench.md.
+[[case.when]]
+match = { mem = "VV" }
+set = { flags = { max_block_size = 262144 } }
 
 # Experiments, see "Experiments you can dispatch" in .ci/docs/amd-bench.md.
 # The cases under x-vram are in the weekly tier, which no schedule runs. Each
