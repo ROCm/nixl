@@ -188,6 +188,58 @@ things are allowed to fail and are only reported:
   own token would wait for approval before its workflows start, and would need
   "Allow GitHub Actions to create and approve pull requests" as well.
 
+## The NVMe Key Value soak
+
+`AMD NVMe KV Soak`
+([`amd-nvme-kv.yml`](../../.github/workflows/amd-nvme-kv.yml)) exercises the
+`NVME_KV` plugin and nixlbench's `NVME_KV` backend every night while they are
+not upstream yet. It is no part of the nightly: it builds no wheel, publishes
+nothing, and a failure in it stops nothing else. It runs at 04:47 UTC where
+the nightly is enabled, and by hand:
+
+```bash
+gh workflow run amd-nvme-kv.yml [-f ref=<branch>] [-f soak-rounds=<n>]
+```
+
+`ref` is the branch that has the plugin and the backend,
+`for-upstream/feat/nvme-kv-nixlbench` by default and on a schedule. The
+workflow's own files, the scripts and the VM definitions are those of the
+commit it runs at, `main-amd` on a schedule.
+
+It has two jobs:
+
+- **Build**: [`contrib/Dockerfile.nvme-kv`](../../contrib/Dockerfile.nvme-kv)
+  builds NIXL with the plugin and its tests, and nixlbench, from that branch
+  against ROCm 10.2, and packages them with the libraries they load. It fails
+  when the branch has no `src/plugins/nvme_kv`, or the plugin is not built.
+- **Soak**: boots one rocjitsu guest, as the other VM jobs do and from the
+  same pins, with [`fleet-overlay-nvme-kv.xml`](../rocjitsu/fleet-overlay-nvme-kv.xml)
+  over the common overlay. That adds an NVMe controller on the guest's PCI
+  bus which SPDK serves over vfio-user, with one Key Value namespace held in
+  memory. [`amd_nvme_kv_guest.sh`](../scripts/amd_nvme_kv_guest.sh) then finds
+  the controller by its serial number and runs, on its namespace:
+  - `nvme_kv_key_test`, which needs no device;
+  - `nixl_nvme_kv_test --vram --soak N`: every kind of key, a batch, a
+    missing key, a value in GPU memory, and then N rounds of four 64 KiB
+    values in host memory and N in GPU memory, each with new data and
+    compared after it is retrieved;
+  - nixlbench WRITE and READ, from DRAM and from VRAM, 4 KiB to 64 KiB in
+    batches of 1 to 4.
+
+`soak-rounds` is 300 by default. A round in host memory takes a fraction of a
+millisecond; one in GPU memory about 70 ms, because the copies go through
+the emulated GPU. 20000 of each took 4 seconds and 24 minutes on a
+workstation.
+
+The job's summary has one row a check, and the job fails when a check does.
+The `amd-nvme-kv-diagnostics` artifact has what each program printed, under
+`kv-logs/`, the SPDK server's log, and the guest's kernel log.
+
+Two things about the controller, which the overlay explains: its namespace is
+alone on it, because this SPDK cannot serve a block and a Key Value namespace
+together to Linux; and a runner reserves no hugepages, so the server has a
+pool of 1024 MB for everything it holds in memory.
+
 ## Repository settings
 
 | Setting | Value | Why |

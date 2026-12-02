@@ -51,7 +51,12 @@ WHEEL_TESTS = {
     "rocm-wheels-rocjitsu.yml": "fleet-overlay.xml",
     "rocm-wheels-rocjitsu-2vm.yml": "fleet-overlay-2vm.xml",
 }
-VM_WORKFLOWS = ("amd-bench-vm.yml", "amd-bench-probe.yml", *WHEEL_TESTS)
+VM_WORKFLOWS = (
+    "amd-bench-vm.yml",
+    "amd-bench-probe.yml",
+    "amd-nvme-kv.yml",
+    *WHEEL_TESTS,
+)
 TAGS = {
     "qemu-ref": "registry.invalid/ci/qemu-fork:20260101.g1-qemu.2",
     "ernic-ref": "registry.invalid/ci/ernic-fork:20260101.g1-ernic.3",
@@ -777,6 +782,49 @@ class WheelTestOverlaysTest(unittest.TestCase):
         for _, name in VM_LANES.values():
             self.assertIn(f".ci/rocjitsu/{name}", text)
         self.assertIn(f".ci/rocjitsu/{COMMON}", text)
+
+
+class NvmeKvOverlayTest(unittest.TestCase):
+    """fleet-overlay-nvme-kv.xml, which amd-nvme-kv.yml boots."""
+
+    OVERLAY = OVERLAYS / "fleet-overlay-nvme-kv.xml"
+    WORKFLOW = WORKFLOWS / "amd-nvme-kv.yml"
+
+    def value(self, element: str) -> str:
+        layers = [ci.read_layer(OVERLAYS / COMMON), ci.read_layer(self.OVERLAY)]
+        value = ci.effective(layers, element)
+        assert value is not None, element
+        return value
+
+    def test_the_spdk_image_is_pinned_and_matches_qemus_vfio_user(self) -> None:
+        spdk, qemu = self.value("spdk-image"), self.value("qemu-ref")
+        self.assertRegex(spdk, r"@sha256:[0-9a-f]{64}$")
+        built = [re.search(r"-(vfu\.[0-9a-f]+)@", ref) for ref in (spdk, qemu)]
+        self.assertTrue(all(built), (spdk, qemu))
+        self.assertEqual(*(found.group(1) for found in built if found))
+
+    def test_the_key_value_namespace_is_alone_on_its_controller(self) -> None:
+        # With a block namespace beside it Linux makes no block device: see
+        # the file. The guest script takes the controller's one namespace.
+        text = self.OVERLAY.read_text(encoding="utf-8")
+        self.assertEqual(
+            re.findall(r"<namespaces>([^<]*)</namespaces>", text), ["kv:mem"]
+        )
+
+    def test_the_workflow_looks_for_the_serial_the_overlay_gives(self) -> None:
+        text = self.OVERLAY.read_text(encoding="utf-8")
+        workflow = self.WORKFLOW.read_text(encoding="utf-8")
+        serial = re.findall(r"<serial>([^<]*)</serial>", text)
+        self.assertEqual(
+            serial, re.findall(r"(?m)^      SPDK_SERIAL: (\S+)$", workflow)
+        )
+        self.assertEqual(workflow.count(self.OVERLAY.name), 3)
+
+    def test_a_scheduled_run_and_a_run_by_hand_build_the_same_branch(self) -> None:
+        workflow = self.WORKFLOW.read_text(encoding="utf-8")
+        default = re.findall(r"(?m)^  DEFAULT_REF: (\S+)$", workflow)
+        self.assertEqual(len(default), 1)
+        self.assertIn(f"        default: {default[0]}\n", workflow)
 
 
 class WorkflowTextTest(unittest.TestCase):

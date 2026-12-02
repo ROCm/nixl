@@ -1,0 +1,547 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: AMD NVMe KV Soak
+
+# Builds the NVME_KV plugin, its tests and nixlbench with the NVME_KV backend
+# from a branch that is not upstream yet, and runs them in a rocjitsu guest
+# whose NVMe controller SPDK serves with a Key Value namespace: the plugin's
+# unit tests, its device test with a soak in host and in GPU memory, and
+# nixlbench WRITE and READ from DRAM and from VRAM. It is how the plugin is
+# exercised every night before it is proposed upstream.
+#
+# It builds no wheel, publishes nothing and is no part of "AMD Nightly": a
+# failure here stops nothing else. Each job writes a table to its summary and
+# uploads artifacts.
+#
+# The guest job boots through qemu-tool-action as amd-bench-probe.yml does,
+# from the same pins: the action, QEMU_MINIMAL_REF and
+# .ci/rocjitsu/fleet-overlay-common.xml. Change them together. The external
+# dependencies are that workflow's, and besides:
+#   - the Ubuntu archive, PyPI (meson, pybind11, tomlkit) and AMD's ROCm
+#     package repository, for contrib/Dockerfile.nvme-kv;
+#   - what the tree's meson subprojects download;
+#   - the SPDK image that .ci/rocjitsu/fleet-overlay-nvme-kv.xml pins by
+#     digest, on Docker Hub under docker.io/sbates130272.
+
+on:
+  schedule:
+    # After "AMD Nightly", which starts at 03:23 UTC.
+    - cron: '47 4 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of this repository with the NVME_KV plugin and its nixlbench backend.
+        required: false
+        type: string
+        default: for-upstream/feat/nvme-kv-nixlbench
+      soak-rounds:
+        description: Soak rounds, in host memory and again in GPU memory. A round in GPU memory takes about 70 ms on the emulated GPU.
+        required: false
+        type: string
+        default: '300'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amd-nvme-kv-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  # The qemu-tool the action installs. It moves together with the
+  # qemu-tool-action pin in the steps and the four image refs of
+  # .ci/rocjitsu/fleet-overlay-common.xml: the pins.* checks fail when they
+  # disagree.
+  QEMU_MINIMAL_REF: 992b812f7391058ff411c2861547de2d57f3d6ba # v3.0.0
+  # The ROCm release in the guest of the pinned qemu-tool, and the one the
+  # build is for.
+  GUEST_ROCM: '10.2'
+  ROCM_VERSION: 10.2.0
+  # What a scheduled run builds. A run started by hand takes its ref input.
+  DEFAULT_REF: for-upstream/feat/nvme-kv-nixlbench
+  PYTHONDONTWRITEBYTECODE: 1
+
+jobs:
+
+  build:
+    name: Build
+    # A schedule runs only where the nightly is enabled.
+    if: ${{ vars.AMD_NIGHTLY_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+      sha: ${{ steps.source.outputs.sha }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the inputs
+        id: ref
+        env:
+          REF: ${{ inputs.ref }}
+          ROUNDS: ${{ inputs.soak-rounds }}
+        run: |
+          set -euo pipefail
+          ref=${REF:-$DEFAULT_REF}
+          # A rejected value is never echoed.
+          if [[ ! "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$ref" == *..* ]]; then
+            echo "::error::ref must be a branch, tag or commit of this repository"
+            exit 1
+          fi
+          if [ -n "$ROUNDS" ] && [[ ! "$ROUNDS" =~ ^[1-9][0-9]{0,5}$ ]]; then
+            echo "::error::soak-rounds must be a number from 1 to 999999"
+            exit 1
+          fi
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+
+      # The Dockerfile is this commit's; the source is the branch's.
+      - name: Check out the workflow's files
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+          path: source
+          persist-credentials: false
+
+      - name: Record the source
+        id: source
+        run: |
+          set -euo pipefail
+          sha=$(git -C source rev-parse HEAD)
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          git -C source log -1 --format='%H %s'
+          if [ ! -d source/src/plugins/nvme_kv ]; then
+            echo "::error::the source has no src/plugins/nvme_kv: it is not a branch with the NVME_KV plugin"
+            exit 1
+          fi
+
+      - name: Build NIXL, the tests and nixlbench
+        run: |
+          set -euo pipefail
+          docker build \
+            --build-arg ROCM_VERSION="$ROCM_VERSION" \
+            --target package \
+            -t nixl-nvme-kv:local \
+            -f contrib/Dockerfile.nvme-kv source
+
+      - name: Extract the build
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          docker run --rm nixl-nvme-kv:local tar -cC /nvme-kv . | tar -xC dist
+          echo "$SHA" > dist/source-sha
+          ls -lR dist/bin dist/deps
+          du -sh dist
+
+      - name: Upload the build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nixl-nvme-kv-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  soak:
+    name: Soak
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        # Named, so that every step runs under errexit and pipefail; the
+        # runner's default bash has no pipefail.
+        shell: bash
+    env:
+      # The common overlay, then this workflow's, which adds the SPDK server
+      # with its Key Value namespace and names its image. The boot step names
+      # the same two files.
+      OVERLAY_COMMON: .ci/rocjitsu/fleet-overlay-common.xml
+      OVERLAY: .ci/rocjitsu/fleet-overlay-nvme-kv.xml
+      # Under /var/lib/qemu-tool, where the action keeps what it writes. The
+      # compose project, which is the action's stack name, is the stack
+      # directory's basename.
+      STACK_DIR: /var/lib/qemu-tool/stacks/nixl-nvme-kv
+      STACK_NAME: nixl-nvme-kv
+      # The <serial> of the SPDK server in the overlay, which is how the
+      # guest tells its controller from QEMU's own NVMe.
+      SPDK_SERIAL: NIXL-SPDK-KV
+      SOAK_ROUNDS: ${{ inputs.soak-rounds || '300' }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # probe-check goes on PATH for the steps that follow.
+      - name: Prepare the results directories
+        run: |
+          set -euo pipefail
+          install -D -m 0755 .ci/scripts/amd_bench_probe_host.sh "$RUNNER_TEMP/bin/probe-check"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          mkdir -p "$GITHUB_WORKSPACE/amd-nvme-kv-results" \
+            "$GITHUB_WORKSPACE/amd-nvme-kv-diagnostics"
+          {
+            echo "PROBE_DIR=$GITHUB_WORKSPACE/amd-nvme-kv-results"
+            echo "DIAG_DIR=$GITHUB_WORKSPACE/amd-nvme-kv-diagnostics"
+          } >> "$GITHUB_ENV"
+
+      # The device must exist; the action makes it usable by this user.
+      - name: Require KVM
+        run: |
+          set -euo pipefail
+          if [ ! -c /dev/kvm ]; then
+            echo "::error::/dev/kvm is not usable on this runner; the guest cannot boot without it"
+            exit 1
+          fi
+
+      # Prepares the host as well: /dev/kvm, /var/lib/qemu-tool, oras and the
+      # host packages qemu-tool needs. The boot step repeats qemu-tool-ref and
+      # reuses this install.
+      - name: Install qemu-tool
+        id: tool
+        timeout-minutes: 10
+        uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+        with:
+          operation: install
+          qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
+
+      # The stack directory is under /var/lib/qemu-tool; the action falls back
+      # to a directory under RUNNER_TEMP when it cannot have that one.
+      - name: Check the host and the qemu-tool pin
+        env:
+          TOOL_SHA: ${{ steps.tool.outputs.qemu-tool-sha }}
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+          if [ "$TOOL_SHA" = "$QEMU_MINIMAL_REF" ]; then
+            probe-check record pins.qemu-tool pass "the action installed qemu-tool from QEMU_MINIMAL_REF, ${QEMU_MINIMAL_REF}"
+          else
+            probe-check record pins.qemu-tool fail "the action installed qemu-tool from the commit '${TOOL_SHA}', not from QEMU_MINIMAL_REF, ${QEMU_MINIMAL_REF}"
+            exit 1
+          fi
+          ls -l /dev/kvm || true
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            fail "/dev/kvm is not readable and writable by $(id -un) after the action prepared the host; the guest cannot boot without it"
+          fi
+          if [ ! -d /var/lib/qemu-tool ] || [ ! -w /var/lib/qemu-tool ]; then
+            fail "/var/lib/qemu-tool is not a directory $(id -un) can write, so the action works under RUNNER_TEMP, where this job's stack directory is not"
+          fi
+          for tool in qemu-tool oras docker; do
+            command -v "$tool" || fail "${tool} is not on PATH after the action prepared the host"
+          done
+          docker compose version || fail "docker has no compose plugin on this runner"
+          df -h / /var/lib/qemu-tool
+
+      - name: Record the runner before the boot
+        run: probe-check runner before-boot
+
+      # Before anything is pulled: the four images by digest, from the common
+      # overlay and the job's own.
+      - name: Check the overlays pin the images by digest
+        run: |
+          set -euo pipefail
+          if python3 .ci/scripts/amd_bench_ci.py fleet-pins \
+              --overlay "$OVERLAY_COMMON" --overlay "$OVERLAY" \
+              > "$DIAG_DIR/fleet-pins.txt" 2> "$DIAG_DIR/fleet-pins.err"; then
+            cat "$DIAG_DIR/fleet-pins.txt"
+            probe-check record pins.overlay pass "${OVERLAY_COMMON} and ${OVERLAY} pin QEMU, the device servers and the guest disk by digest; the guest disk is $(sed -n 's/^guest_image_digest=//p' "$DIAG_DIR/fleet-pins.txt")"
+          else
+            cat "$DIAG_DIR/fleet-pins.txt" "$DIAG_DIR/fleet-pins.err" || true
+            probe-check record pins.overlay fail "amd_bench_ci.py fleet-pins refused ${OVERLAY_COMMON} and ${OVERLAY}: $(cat "$DIAG_DIR/fleet-pins.err" || true)"
+            exit 1
+          fi
+
+      # Under the two overlays is the rocm-golden fleet of the pinned qemu-tool.
+      # The layers are written out here, so the input is never empty: with none
+      # the action boots its own two-guest fleet. The GPU is needed: a value
+      # in GPU memory is part of the test.
+      - name: Boot one guest with a GPU and an SPDK Key Value namespace
+        id: fleet
+        timeout-minutes: 25
+        uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+        with:
+          qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
+          stack-dir: ${{ env.STACK_DIR }}
+          xml-overlay: |
+            ${{ github.workspace }}/.ci/rocjitsu/fleet-overlay-common.xml
+            ${{ github.workspace }}/.ci/rocjitsu/fleet-overlay-nvme-kv.xml
+          gpu: required
+          wait-for: ssh
+          wait-timeout: 900
+
+      # That the fleet which booted is this job's: its two overlays over the
+      # fleet file of the pinned qemu-tool, one guest, and the images the
+      # common overlay pins, whose tags must be that file's.
+      - name: Check the fleet that booted
+        env:
+          FLEET_XML: ${{ steps.fleet.outputs.fleet-xml }}
+          VM_COUNT: ${{ steps.fleet.outputs.vm-count }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$FLEET_XML" > "$DIAG_DIR/fleet-layers.txt"
+          mapfile -t layers <<< "$FLEET_XML"
+          base=${layers[0]}
+          failed=false
+          if [ "${#layers[@]}" -eq 3 ] \
+              && [ "${layers[1]}" = "$(realpath "$OVERLAY_COMMON")" ] \
+              && [ "${layers[2]}" = "$(realpath "$OVERLAY")" ] \
+              && [ "$VM_COUNT" = 1 ]; then
+            probe-check record fleet.layers pass "one guest booted from ${base##*/} of the pinned qemu-tool, ${OVERLAY_COMMON} and ${OVERLAY}"
+          else
+            probe-check record fleet.layers fail "the action booted ${VM_COUNT:-no} guests from the layers '${layers[*]}', not one guest from a fleet file of qemu-tool, ${OVERLAY_COMMON} and ${OVERLAY}"
+            failed=true
+          fi
+
+          why=""
+          if [ ! -f "$base" ]; then
+            why="the action names no fleet file of qemu-tool to compare the refs with"
+          else
+            cp "$base" "$DIAG_DIR/fleet-base.xml"
+            if python3 .ci/scripts/amd_bench_ci.py fleet-base-check --base "$base" \
+                --overlay "$OVERLAY_COMMON" --overlay "$OVERLAY" \
+                > "$DIAG_DIR/fleet-base-check.txt" 2> "$DIAG_DIR/fleet-base-check.err"; then
+              cat "$DIAG_DIR/fleet-base-check.txt"
+            else
+              cat "$DIAG_DIR/fleet-base-check.txt" "$DIAG_DIR/fleet-base-check.err" || true
+              why="the refs of ${OVERLAY_COMMON} do not carry the tags of ${base##*/} of the pinned qemu-tool, so they were not moved with QEMU_MINIMAL_REF: $(cat "$DIAG_DIR/fleet-base-check.err" || true)"
+            fi
+          fi
+          missing=""
+          for element in qemu-ref ernic-ref rocjitsu-ref; do
+            if ! ref=$(python3 .ci/scripts/amd_bench_ci.py fleet-value --element "$element" \
+                --layer "$OVERLAY_COMMON" --layer "$OVERLAY" 2>/dev/null); then
+              ref=""
+            fi
+            if [ -z "$ref" ] \
+                || ! grep -qF -- "image: \"${ref}\"" "$STACK_DIR/docker-compose.yml" 2>/dev/null; then
+              missing="${missing} <${element}>"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            why="${why:+${why}; }the generated compose file does not run the image of:${missing}"
+          fi
+          if [ -z "$why" ]; then
+            probe-check record pins.images pass "the four refs of ${OVERLAY_COMMON} carry the tags of ${base##*/} of the pinned qemu-tool, and the generated compose file runs QEMU and the device servers at their digests"
+          else
+            probe-check record pins.images fail "$why"
+            failed=true
+          fi
+          if [ "$failed" = true ]; then exit 1; fi
+
+      # Under the alias the steps below use, from what the action reports of
+      # the guest, which it has already waited for.
+      - name: Write the guest's SSH configuration
+        env:
+          VM_MANIFEST: ${{ steps.fleet.outputs.vm-manifest }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$VM_MANIFEST" > "$RUNNER_TEMP/vm-manifest.json"
+          cp "$RUNNER_TEMP/vm-manifest.json" "$DIAG_DIR/"
+          cfg="${RUNNER_TEMP}/guest-ssh-config"
+          python3 .ci/scripts/amd_bench_ci.py ssh-config \
+            --manifest "$RUNNER_TEMP/vm-manifest.json" --alias guest --out "$cfg"
+          echo "SSH_CONFIG=${cfg}" >> "$GITHUB_ENV"
+
+          for _ in $(seq 1 12); do
+            if ssh -F "$cfg" guest true 2>/dev/null; then
+              echo "guest answered SSH"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::the guest never answered SSH through ${cfg}"
+          ssh -v -F "$cfg" guest true 2>&1 | tail -20 || true
+          exit 1
+
+      - name: Record the runner after the boot
+        run: probe-check runner after-boot
+
+      # The fifth image, which only this fleet has: by digest in the overlay,
+      # run by the generated compose file, and built against the libvfio-user
+      # the QEMU of the common overlay is, which its tag says.
+      - name: Check the SPDK image
+        run: |
+          set -euo pipefail
+          value() {
+            python3 .ci/scripts/amd_bench_ci.py fleet-value --element "$1" \
+              --layer "$OVERLAY_COMMON" --layer "$OVERLAY"
+          }
+          spdk=$(value spdk-image)
+          qemu=$(value qemu-ref)
+          vfu() { printf '%s\n' "${1%@*}" | sed -n 's/.*-\(vfu\.[0-9a-f]*\)$/\1/p'; }
+          why=""
+          [[ "$spdk" =~ @sha256:[0-9a-f]{64}$ ]] || why="<spdk-image> of ${OVERLAY} is not pinned by digest"
+          if [ -z "$(vfu "$spdk")" ] || [ "$(vfu "$spdk")" != "$(vfu "$qemu")" ]; then
+            why="${why:+${why}; }the SPDK image is built against libvfio-user '$(vfu "$spdk")' and QEMU against '$(vfu "$qemu")'"
+          fi
+          if ! grep -qF -- "image: \"${spdk}\"" "$STACK_DIR/docker-compose.yml" 2>/dev/null; then
+            why="${why:+${why}; }the generated compose file does not run <spdk-image>"
+          fi
+          if [ -z "$why" ]; then
+            probe-check record pins.spdk-image pass "the SPDK server runs ${spdk##*/}, built against the libvfio-user QEMU is ($(vfu "$qemu"))"
+          else
+            probe-check record pins.spdk-image fail "$why"
+            exit 1
+          fi
+
+      # What the server says of itself: how it got its memory, and the
+      # namespace it serves.
+      - name: Record what the SPDK server serves
+        run: |
+          set -euo pipefail
+          qemu-tool compose --stack-dir "$STACK_DIR" logs --no-color spdk-1 \
+            > "$DIAG_DIR/spdk-server.txt" 2>&1 || true
+          served=$(sed -n 's/.*\[spdk-vfu\] \(serving .*\)$/\1/p' "$DIAG_DIR/spdk-server.txt" | tail -n 1)
+          huge=$(sed -n 's/.*\[spdk-vfu\] \(hugepages: .*\)$/\1/p' "$DIAG_DIR/spdk-server.txt" | tail -n 1)
+          if [ -n "$served" ]; then
+            probe-check record spdk.server info "${served}; ${huge:-hugepages: not logged}"
+          else
+            probe-check record spdk.server warn "the SPDK server's log does not say what it serves; see spdk-server.txt"
+          fi
+
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nixl-nvme-kv-build
+          path: nvme-kv
+
+      - name: Copy the build and the script to the guest
+        run: |
+          set -euo pipefail
+          cat nvme-kv/rocm-version
+          have=$(ssh -F "$SSH_CONFIG" guest 'cat /opt/rocm/core-*/.info/version 2>/dev/null | head -n 1')
+          case "$have" in
+            "${GUEST_ROCM}."*)
+              probe-check record guest.rocm pass "the guest carries ROCm ${have}, and the build is for $(cat nvme-kv/rocm-version)"
+              ;;
+            *)
+              probe-check record guest.rocm fail "the guest carries ROCm '${have:-unknown}', not ${GUEST_ROCM}"
+              ;;
+          esac
+          ssh -F "$SSH_CONFIG" guest 'rm -rf nvme-kv && mkdir nvme-kv'
+          scp -q -r -F "$SSH_CONFIG" nvme-kv/. guest:nvme-kv/
+          scp -q -F "$SSH_CONFIG" .ci/scripts/amd_nvme_kv_guest.sh guest:nvme-kv/
+
+      # The script writes keys to the namespace of the controller with this
+      # serial number and to nothing else.
+      - name: Run the tests, the soak and nixlbench in the guest
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          rc=0
+          # The guest expands $HOME, not this shell.
+          # shellcheck disable=SC2016
+          ssh -F "$SSH_CONFIG" guest bash '$HOME/nvme-kv/amd_nvme_kv_guest.sh' \
+            "$SPDK_SERIAL" '$HOME/nvme-kv' "$SOAK_ROUNDS" \
+            > "$DIAG_DIR/kv-guest.tsv" 2> "$DIAG_DIR/kv-guest.err" || rc=$?
+          cat "$DIAG_DIR/kv-guest.tsv" "$DIAG_DIR/kv-guest.err"
+          scp -q -r -F "$SSH_CONFIG" guest:nvme-kv/logs "$DIAG_DIR/kv-logs" || true
+          if [ "$rc" -ne 0 ] || [ ! -s "$DIAG_DIR/kv-guest.tsv" ]; then
+            probe-check record kv.guest fail "amd_nvme_kv_guest.sh ended with exit status ${rc} in the guest; see ${DIAG_DIR##*/}/kv-guest.err"
+            exit 0
+          fi
+          probe-check ingest "$DIAG_DIR/kv-guest.tsv"
+
+      - name: Record the runner after the probe
+        if: always()
+        run: probe-check runner end || true
+
+      - name: Write the summary
+        if: always()
+        env:
+          SOAK_REF: ${{ needs.build.outputs.ref }}
+          SOAK_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### AMD NVMe KV Soak: ${SOAK_REF} at ${SOAK_SHA}"
+            echo
+            probe-check finish nvme-kv
+          } >> "$GITHUB_STEP_SUMMARY"
+          if ! probe-check failures; then
+            echo "::error::the checks listed above failed"
+            exit 1
+          fi
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: amd-nvme-kv-results
+          path: amd-nvme-kv-results/*.json
+          if-no-files-found: warn
+
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          out="$GITHUB_WORKSPACE/amd-nvme-kv-diagnostics"
+          mkdir -p "$out"
+          if [ -n "${SSH_CONFIG:-}" ]; then
+            g() { ssh -F "$SSH_CONFIG" guest "$@"; }
+            g 'sudo -n dmesg' > "$out/dmesg.txt" 2>&1 || true
+            g bash -s > "$out/guest-state.txt" 2>&1 <<'GUEST' || true
+          echo "--- block devices"
+          lsblk -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS 2>&1
+          echo "--- network"
+          ip -br addr 2>&1
+          echo "--- RDMA"
+          rdma link 2>&1
+          ibv_devinfo -v 2>&1
+          echo "--- modules"
+          lsmod 2>&1
+          echo "--- ROCm"
+          cat /opt/rocm/core-*/.info/version /etc/rocjitsu-guest.json 2>&1
+          GUEST
+          fi
+          # The generated file, and the override where the job wrote one.
+          cp "$STACK_DIR"/docker-compose*.yml "$out/" 2>/dev/null || true
+          if [ -f "$STACK_DIR/docker-compose.yml" ]; then
+            qemu-tool compose --stack-dir "$STACK_DIR" logs --no-color --tail 500 \
+              > "$out/compose-logs.txt" 2>&1 || true
+          fi
+          # By the compose project's label: a container's name is not its
+          # service's.
+          docker ps -a --filter "label=com.docker.compose.project=${STACK_NAME}" \
+            --format '{{.Label "com.docker.compose.service"}}\t{{.Names}}\t{{.Image}}\t{{.Status}}' \
+            > "$out/containers.txt" 2>&1 || true
+          ls -l "$out"
+
+      # Five minutes: a guest that does not stop holds the teardown for its
+      # 120 s stop grace, and the step must not outlast the time GitHub gives
+      # always() steps after a cancellation or a job timeout. The action's post
+      # step removes whatever a teardown that was cut off leaves behind.
+      - name: Take the stack down
+        id: down
+        if: always() && steps.fleet.outputs.stack-dir != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+        with:
+          operation: down
+
+      # The containers' logs and the guest's kernel log, as the action wrote
+      # them at the teardown.
+      - name: Keep the action's logs
+        if: always() && steps.down.outputs.logs-dir != ''
+        env:
+          LOGS_DIR: ${{ steps.down.outputs.logs-dir }}
+        run: cp -a "$LOGS_DIR" "$GITHUB_WORKSPACE/amd-nvme-kv-diagnostics/action-logs" || true
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: amd-nvme-kv-diagnostics
+          path: amd-nvme-kv-diagnostics/
+          if-no-files-found: warn

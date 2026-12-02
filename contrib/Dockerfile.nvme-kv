@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Builds what .github/workflows/amd-nvme-kv.yml runs in its guest: NIXL with
+# the NVME_KV plugin and its tests, and nixlbench with the NVME_KV backend,
+# against ROCm. Like Dockerfile.tests it is not upstream's, and the build
+# context is the source tree of the branch that has the plugin, not the tree
+# this file is in:
+#
+#   docker build --build-arg ROCM_VERSION=10.2.0 --target package \
+#       -t nixl-nvme-kv -f contrib/Dockerfile.nvme-kv <tree of the branch>
+#   docker run --rm nixl-nvme-kv tar -cC /nvme-kv . | tar -xC out/
+#
+# The build produces /nvme-kv/: bin/ (nixl_nvme_kv_test, nvme_kv_key_test,
+# nixlbench), lib/ with lib/plugins/, and deps/ with every shared library they
+# load that is not glibc, libstdc++ or ROCm, so the guest needs ROCm only.
+# No UCX: the plugin and its tests do not use it.
+
+FROM ubuntu:24.04 AS build
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential pkg-config ninja-build cmake git ca-certificates curl gpg \
+        python3 python3-dev python3-pip \
+        libaio-dev liburing-dev libb2-dev libgflags-dev libomp-dev libnuma-dev \
+        libgtest-dev libgmock-dev \
+    && pip3 install --break-system-packages meson pybind11 tomlkit \
+    && rm -rf /var/lib/apt/lists/*
+
+# ROCm as contrib/Dockerfile.tests installs it; change them together.
+# amdrocm-runtime-dev (HIP and HSA headers) is unpacked without its dependency
+# amdrocm-llvm-dev, which is 2 GB and unused.
+ARG ROCM_VERSION
+RUN test -n "$ROCM_VERSION" || { echo "pass --build-arg ROCM_VERSION" >&2; exit 1; } \
+    && mm="$(echo "$ROCM_VERSION" | cut -d. -f1,2)" \
+    && case "$mm" in \
+         7.14) repo=https://repo.amd.com/rocm/packages-multi-arch/ubuntu2404 \
+               key=https://repo.amd.com/rocm/packages-multi-arch/gpg/rocm.gpg ;; \
+         1[0-9].*) repo=https://stable.repo.amd.com/rocm/core/packages/ubuntu2404 \
+               key=https://stable.repo.amd.com/rocm/gpg/packages.gpg ;; \
+         *) echo "ROCm $ROCM_VERSION is not supported: needs 7.14, or 10.0 and newer" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "$key" | gpg --dearmor -o /usr/share/keyrings/amdrocm.gpg \
+    && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/amdrocm.gpg] $repo stable main" \
+        > /etc/apt/sources.list.d/amdrocm.list \
+    && apt-get update \
+    && pkgs="" \
+    && for p in base sysdeps llvm runtime hipify; do \
+         pkgs="$pkgs amdrocm-$p$mm=$ROCM_VERSION-*"; \
+       done \
+    && apt-get install -y --no-install-recommends $pkgs \
+    && cd /tmp && apt-get download "amdrocm-runtime-dev$mm=$ROCM_VERSION-*" \
+    && dpkg -i --force-depends /tmp/amdrocm-runtime-dev*.deb \
+    && rm -rf /tmp/amdrocm-runtime-dev*.deb /var/lib/apt/lists/* \
+    && core="/opt/rocm/core-$mm" \
+    && for e in bin include lib .info; do \
+         [ -e "/opt/rocm/$e" ] || ln -s "$core/$e" "/opt/rocm/$e"; \
+       done \
+    && for f in lib/libamdhip64.so include/hip/hip_runtime.h bin/hipify-perl; do \
+         test -e "/opt/rocm/$f" || { echo "ROCm $ROCM_VERSION install is missing /opt/rocm/$f" >&2; exit 1; }; \
+       done
+ENV PATH=/opt/rocm/bin:${PATH}
+
+WORKDIR /src
+COPY . .
+
+# The plugin asked for by name, so that a tree without it, or a liburing too
+# old for it, fails here and not in the guest. Not a release build: the tests
+# are built for the others only. Warnings are not errors here: with
+# optimization the bundled Abseil and one of the tree's own tests have some,
+# and the plugin is held to that where it is developed.
+RUN test -d src/plugins/nvme_kv || { echo "this tree has no src/plugins/nvme_kv" >&2; exit 1; } \
+    && meson setup build \
+        --buildtype=debugoptimized \
+        -Dwerror=false \
+        --prefix=/nvme-kv \
+        --libdir=lib \
+        -Denable_plugins=POSIX,NVME_KV \
+        -Dbuild_tests=true \
+        -Dbuild_examples=false \
+        -Dbuild_docs=false \
+        -Drust=false \
+        -Dwith_trace=false \
+        -Drocm_path=/opt/rocm \
+    && meson compile -C build \
+    && meson install -C build \
+    && test -x /nvme-kv/bin/nixl_nvme_kv_test \
+    && test -x /nvme-kv/bin/nvme_kv_key_test \
+    && test -f /nvme-kv/lib/plugins/libplugin_NVME_KV.so
+
+RUN cd benchmark/nixlbench \
+    && meson setup build \
+        --prefix=/nvme-kv \
+        --libdir=lib \
+        -Dnixl_path=/nvme-kv \
+        -Duse_rocm=true \
+        -Drocm_path=/opt/rocm \
+    && meson compile -C build \
+    && meson install -C build \
+    && test -x /nvme-kv/bin/nixlbench
+
+# Keep the three programs and what they load.
+RUN cd /nvme-kv \
+    && mkdir keep && mv bin/nixl_nvme_kv_test bin/nvme_kv_key_test bin/nixlbench keep/ \
+    && rm -rf bin include share lib/pkgconfig lib/python3* && mv keep bin \
+    && mkdir deps \
+    && echo "$ROCM_VERSION" > rocm-version
+
+# ldd exits non-zero for the files that are not ELF; what matters is that
+# every library it was asked about resolved.
+RUN find /nvme-kv/bin /nvme-kv/lib -type f \
+        | LD_LIBRARY_PATH=/nvme-kv/lib:/nvme-kv/lib/plugins:/opt/rocm/lib \
+          xargs ldd > /tmp/ldd.txt 2>/dev/null || true; \
+    if grep 'not found' /tmp/ldd.txt; then exit 1; fi; \
+    awk '$2 == "=>" && $3 ~ /^\// { print $3 }' /tmp/ldd.txt | sort -u \
+        | grep -Ev '^/(nvme-kv|opt/rocm)/|/(libc|libm|libdl|librt|libpthread|libgcc_s|libstdc\+\+)\.so' \
+        | xargs cp -L -t /nvme-kv/deps
+
+FROM ubuntu:24.04 AS package
+
+COPY --from=build /nvme-kv /nvme-kv
