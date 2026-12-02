@@ -10,6 +10,15 @@ name: AMD Nightly Bench
 # hand, it takes the run id of an "AMD Nightly" or a "ROCm Wheels" run. See
 # .ci/docs/amd-bench.md.
 #
+# Some lanes run a nixlbench the night did not build: the integration job
+# applies the commits of the branches .ci/bench/integration.toml lists to the
+# night's wheels branch in its workspace, builds nixlbench from the result
+# and hands it to those lanes. Nothing of it is pushed. Besides what the lane
+# workflows need, that job needs upstream's repository at UPSTREAM_URL, to
+# tell a branch's own commits from upstream's, and what
+# contrib/Dockerfile.nvme-kv downloads: the Ubuntu archive, PyPI, AMD's ROCm
+# package repository and the tree's meson subprojects.
+#
 # It follows every nightly unless the repository variable AMD_NIGHTLY_BENCH is
 # 'false'. Its lane jobs share the runners with "AMD Nightly Wheels", which
 # starts from the same event, so at most three container lanes and four VM
@@ -30,7 +39,7 @@ on:
       lanes:
         description: >-
           Lanes to run, separated by spaces: all, bench-container, vm1-local,
-          vm2-net, vm1-loop, vm1-fabric, vm1-pcie.
+          vm2-net, vm1-loop, vm1-fabric, vm1-pcie, vm1-pcie-kv.
         required: false
         type: string
         default: all
@@ -59,6 +68,8 @@ concurrency:
 
 env:
   PYTHONDONTWRITEBYTECODE: 1
+  # Upstream NIXL, as amd-nightly.yml names it.
+  UPSTREAM_URL: https://github.com/ai-dynamo/nixl.git
 
 jobs:
   plan:
@@ -86,6 +97,8 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       container: ${{ steps.plan.outputs.container }}
       vm: ${{ steps.plan.outputs.vm }}
+      integration: ${{ steps.plan.outputs.integration }}
+      vm-integration: ${{ steps.plan.outputs.vm-integration }}
       collect: ${{ steps.plan.outputs.collect }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -221,11 +234,155 @@ jobs:
       lane: ${{ matrix.lane }}
       allow-failure: ${{ matrix.allow-failure == true }}
 
+  # The nixlbench of the lanes that bench a change the wheels branch does not
+  # have yet. It is allowed to fail: its lanes then send nothing and are
+  # recorded as missing, and the run is not failed.
+  integration:
+    name: Integration build
+    needs: plan
+    if: needs.plan.outputs.count != '0' && needs.plan.outputs.integration != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    permissions:
+      contents: read
+    outputs:
+      built: ${{ steps.done.outputs.built }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE_SHA: ${{ fromJSON(needs.plan.outputs.integration).sha }}
+      BRANCHES: ${{ fromJSON(needs.plan.outputs.integration).branches }}
+      ROCM_VERSION: ${{ fromJSON(needs.plan.outputs.integration).rocm }}
+    steps:
+    # The Dockerfile and the script are this commit's; the source is the
+    # night's.
+    - name: Check out the CI files
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      with:
+        persist-credentials: false
+
+    # With every branch and the whole history: the branches' commits are
+    # found from where each left upstream.
+    - name: Check out the base
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      with:
+        ref: ${{ fromJSON(needs.plan.outputs.integration).sha }}
+        path: source
+        fetch-depth: 0
+        persist-credentials: false
+
+    # Read from upstream itself: this repository's copy of its main may be
+    # behind, and a commit it lacks would be taken for one of a branch's own.
+    - name: Fetch upstream's main
+      run: |
+        set -euo pipefail
+        git -C source fetch --no-tags "$UPSTREAM_URL" \
+          '+refs/heads/main:refs/remotes/upstream/main'
+        git -C source log -1 --format='upstream main: %H %s' refs/remotes/upstream/main
+
+    # Exits 1 when a commit does not apply, naming it and the files.
+    - name: Apply the branches' commits to the base
+      run: |
+        set -euo pipefail
+        if [ "$(git -C source rev-parse HEAD)" != "$BASE_SHA" ]; then
+          echo "::error::the checkout is not at the commit the wheels were built from"
+          exit 1
+        fi
+        read -r -a branches <<< "$BRANCHES"
+        mkdir -p dist
+        rc=0
+        python3 .ci/scripts/amd_bench_integration.py apply --repo source \
+          --upstream refs/remotes/upstream/main --out dist/integration.json \
+          "${branches[@]}" 2> apply.err || rc=$?
+        cat apply.err >&2
+        if [ "$rc" -ne 0 ]; then
+          why=$(tr '\n' ' ' < apply.err | sed 's/::/: :/g')
+          echo "::error title=AMD bench integration build::${why}"
+          exit "$rc"
+        fi
+        cat dist/integration.json
+        {
+          echo "### Integration build"
+          echo
+          echo '```json'
+          cat dist/integration.json
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    # Without the history: the tree as the commits left it.
+    - name: Build nixlbench from the result
+      run: |
+        set -euo pipefail
+        mkdir tree
+        git -C source archive HEAD | tar -x -C tree
+        docker build \
+          --build-arg ROCM_VERSION="$ROCM_VERSION" \
+          --target package \
+          -t nixl-bench-integration:local \
+          -f contrib/Dockerfile.nvme-kv tree
+
+    - name: Extract the build
+      run: |
+        set -euo pipefail
+        docker run --rm nixl-bench-integration:local tar -cC /nvme-kv . | tar -xC dist
+        test -f dist/bin/nixlbench
+        ls -l dist dist/bin dist/lib/plugins
+
+    - name: Upload the build
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ fromJSON(needs.plan.outputs.integration).bundle-artifact }}
+        path: dist/
+        if-no-files-found: error
+        overwrite: true
+
+    - name: Say that the build is there
+      id: done
+      run: echo "built=true" >> "$GITHUB_OUTPUT"
+
+    - name: Report a build that failed
+      if: failure()
+      run: |
+        msg="the integration build failed, so its lanes do not run and are recorded as missing; see this job's log. The run is not failed."
+        echo "::warning title=AMD bench integration build::${msg}"
+        echo "**${msg}**" >> "$GITHUB_STEP_SUMMARY"
+
+  # The lanes that run the integration build's nixlbench. All are allowed to
+  # fail.
+  vm-integration:
+    name: ${{ matrix.lane }} (${{ matrix.slug }})
+    needs: [plan, integration]
+    if: >-
+      needs.plan.outputs.count != '0' && needs.integration.outputs.built == 'true' &&
+      fromJSON(needs.plan.outputs.vm-integration).include[0] != null
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.vm-integration) }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/amd-bench-vm.yml
+    with:
+      run-id: ${{ needs.plan.outputs.run-id }}
+      tier: ${{ needs.plan.outputs.tier }}
+      only: ${{ needs.plan.outputs.only }}
+      rocm-version: ${{ matrix.rocm }}
+      nixl-artifact: ${{ matrix.nixl-artifact }}
+      nixlbench-artifact: ${{ matrix.nixlbench-artifact }}
+      bundle-artifact: ${{ matrix.bundle-artifact }}
+      artifact-suffix: ${{ matrix.suffix }}
+      run-meta: ${{ matrix.meta }}
+      lane: ${{ matrix.lane }}
+      allow-failure: ${{ matrix.allow-failure == true }}
+
   # One per branch, whatever became of its lanes: a lane that sent nothing is
   # recorded as missing. The job's result is the collector's exit status.
   collect:
     name: Collect (${{ matrix.slug }})
-    needs: [plan, container, vm]
+    needs: [plan, container, vm, vm-integration]
     if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15

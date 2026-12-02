@@ -3,7 +3,9 @@
 #
 # Builds what .github/workflows/amd-nvme-kv.yml runs in its guest: NIXL with
 # the NVME_KV plugin and its tests, and nixlbench with the NVME_KV backend,
-# against ROCm. Like Dockerfile.tests it is not upstream's, and the build
+# against ROCm. The integration job of amd-nightly-bench.yml builds the same
+# from the wheels branch with that branch's commits applied, for the
+# vm1-pcie-kv bench lane, which runs the nixlbench of it. Like Dockerfile.tests it is not upstream's, and the build
 # context is the source tree of the branch that has the plugin, not the tree
 # this file is in:
 #

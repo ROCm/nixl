@@ -142,9 +142,10 @@ there, see [Publishing](#publishing). Neither can change the result of
 | `vm1-loop` | One guest and the rocm-ernic `loopback` backend ([`fleet-overlay-backends.xml`](../rocjitsu/fleet-overlay-backends.xml)). | `gha-kvm-vm1-loopback` | `gpu`, `rdma` | `nightly` |
 | `vm1-fabric` | One guest and the rocm-ernic `nvmeof` backend, the same overlay. | `gha-kvm-vm1-nvmeof` | `blkdev`, `gpu`, `io_uring` | `nightly` |
 | `vm1-pcie` | One guest with an NVMe controller that SPDK serves over vfio-user on its PCI bus ([`fleet-overlay-bench-pcie.xml`](../rocjitsu/fleet-overlay-bench-pcie.xml)): ext4 on its namespace 1, namespace 2 raw. | `gha-kvm-vm1-spdk` | `blkdev`, `gpu`, `io_uring` | `nightly` |
+| `vm1-pcie-kv` | One guest with an SPDK controller that has one Key Value namespace ([`fleet-overlay-nvme-kv.xml`](../rocjitsu/fleet-overlay-nvme-kv.xml)), and the nixlbench of the [integration build](#the-integration-build). | `gha-kvm-vm1-spdk-kv` | `gpu` | `nightly` |
 
 The container lane is [`amd-bench-container.yml`](../../.github/workflows/amd-bench-container.yml)
-and the five VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
+and the six VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
 The VM lanes run the ROCm 10.2 backend only, which is what the guest image
 of qemu-tool v3.0.0 carries. The runner,
 [`amd_bench_run.py`](../scripts/amd_bench_run.py), runs on the hosted runner
@@ -196,7 +197,7 @@ makes no device suspect and no case is skipped for it; see
 | --- | --- | --- | --- |
 | `bench-container` | 45 minutes | 33 minutes from the job's first step | No |
 | `vm1-local` | 60 minutes | 46 minutes | No |
-| `vm2-net`, `vm1-loop`, `vm1-fabric`, `vm1-pcie` | 60 minutes | 46 minutes | Yes |
+| `vm2-net`, `vm1-loop`, `vm1-fabric`, `vm1-pcie`, `vm1-pcie-kv` | 60 minutes | 46 minutes | Yes |
 
 The runner starts no case that could not end, kill included, before the
 budget does; the rest are recorded as `skip` with the reason `budget` and the
@@ -206,12 +207,12 @@ diagnostics, the uploads and the teardown.
 No case is `required` yet, so a case that fails is a record and does not fail
 its lane. A lane job fails when its set-up fails, when
 `nixlbench --version` does not run from the installed wheels, or when the
-runner itself cannot run. For the four lanes that are allowed to fail that
+runner itself cannot run. For the five lanes that are allowed to fail that
 is a warning on the bench run; for `bench-container` and `vm1-local` it fails
 the bench run, and nothing else.
 
-At most three container jobs and four VM jobs run at once (`max-parallel`),
-beside `collect`. They start when the nightly ends, which is also when
+At most three container jobs, four VM jobs on the wheels and two on the
+integration build run at once (`max-parallel`), beside `collect`. They start when the nightly ends, which is also when
 `AMD Nightly Wheels` starts, and the organisation's limit on concurrent jobs
 has not been verified. Setting the repository variable `AMD_NIGHTLY_BENCH` to
 `false` stops the bench from following the nightly, with no pull request; a
@@ -227,6 +228,67 @@ for the branch, or empty for a `ROCm Wheels` run started by hand.
 | `bench-records-<lane>-<rocm><suffix>` | Each lane job | `records.ndjson` and `logs/<case>/` with the output of every process. |
 | `bench-diagnostics-<lane>-<rocm><suffix>` | Each lane job | `runner.log`, the preflight output (`nixlbench --version`, `ldd`), the rendered `env.json` and `run-meta.json`, `e1-vram-timing.txt`; for a VM lane also the guests' kernel logs and device state, the NIC server's statistics, the compose logs, the fleet files the guests were booted from (`fleet-layers.txt`), the action's own logs (`action-logs/`) and the files listed under [The guest's CPU and peer-to-peer DMA](#the-guests-cpu-and-peer-to-peer-dma). |
 | `bench-collected<suffix>` | `collect` | `bench-<stamp>-<slug>-<run>.a<attempt>.ndjson.gz` (and `.zst`), the logs as `.logs.tar.gz`, `matrix-<sha256>.json`, `collect.json` and `summary.md`. |
+
+### The integration build
+
+Some changes are worth benching before they are on the wheels branch: the
+`NVME_KV` plugin is on a branch of its own until it has soaked. The bench
+run builds a second nixlbench for them and runs it in lanes of its own.
+
+[`.ci/bench/integration.toml`](../bench/integration.toml) names the base (the
+wheels branch), the branches to add to it and the lanes that run the result.
+The `integration` job of `amd-nightly-bench.yml` checks out the commit the
+night's wheels were built from, fetches upstream's `main`, and
+[`amd_bench_integration.py`](../scripts/amd_bench_integration.py) applies each
+listed branch's own commits to that checkout, in the order of the file. A
+branch's own commits are the ones upstream's `main` does not have: the branch
+is not merged, because a branch started from a newer upstream than the wheels
+branch would bring upstream's changes with it. The commits exist in the job's
+workspace only; nothing is pushed.
+
+The job then builds the tree with
+[`contrib/Dockerfile.nvme-kv`](../../contrib/Dockerfile.nvme-kv), the build of
+the NVMe KV soak, and uploads `bench-integration<suffix>`: `bin/nixlbench`,
+`lib/` with NIXL and the POSIX and `NVME_KV` plugins, `deps/` with the
+libraries they load besides ROCm, and `integration.json`, which says what was
+applied to which commit. It is not a wheel and has no UCX.
+
+A lane of the integration build is an ordinary lane of `amd-bench-vm.yml`
+that is given the artifact's name. It installs no wheel: the build is copied
+to the guest and a launcher is written where the wheel's `nixlbench` would
+be, so the env template and the preflight are those of every lane. Its run
+record says what ran:
+
+| Field | Value |
+| --- | --- |
+| `sha` | The night's commit of the wheels branch, as in every other lane, so the records are published together. |
+| `features` | The branches whose commits were applied. |
+| `baseline_sha` | The commit they were applied to. |
+| `merge_tree` | The git tree that was built. |
+| `nixlbench_sha256` | The `nixlbench` binary of the build, not the wheel's. |
+
+Things to know:
+
+- **It runs for the base branch alone.** Another branch's bench run plans no
+  integration build and none of its lanes.
+- **A commit that does not apply fails the job**, which names the commit and
+  the files in conflict. The job is allowed to fail: its lanes then send
+  nothing, the collector records them as missing, and the bench run is not
+  failed. The fix is on the branch, usually a rebase.
+- **When a branch lands on the wheels branch, take it out of the file.** Its
+  commits are then on the base under other ids and no longer apply. When the
+  list would be empty, move the lanes to the wheels and remove the file.
+- **`vm1-pcie-kv` runs nixlbench as root.** The kernel lets no other account
+  send the NVMe commands of the Key Value command set through the generic
+  device (`/dev/ngXnY`): the plugin's Identify is refused with "Permission
+  denied". The launcher of this lane goes through `sudo -n -E`.
+- **nixlbench has no data check for `NVME_KV`** and refuses
+  `--check_consistency`, so the lane's cases turn the profiles' flag off. What
+  is retrieved is compared by the plugin's own tests and by the nightly soak
+  ([amd-ci.md](amd-ci.md)).
+
+To try a branch by hand, add it to the file on a branch of `main-amd`, and
+start the bench from that branch with `-f lanes=vm1-pcie-kv`.
 
 ### The fabric lanes
 
@@ -284,7 +346,12 @@ namespaces are sparse files of 1 GiB in the SPDK server's container. The job
 checks that the server runs the image the overlay pins and records its digest
 as `spdk_digest`.
 
-The three lanes run the same storage workloads on different namespaces: 1 TiB
+`vm1-pcie-kv` boots a controller of its own, with the serial number
+`NIXL-SPDK-KV` and one Key Value namespace in memory, which has a generic
+character device and no block device. The lane hands its name to the cases
+and writes nothing to it before they run.
+
+The three storage lanes run the same storage workloads on different namespaces: 1 TiB
 drives with 512-byte blocks in `vm1-local`, the two namespaces above in
 `vm1-fabric`, and the SPDK controller's in `vm1-pcie`. A record tells them
 apart by its `attach` (`pcie-qemu`, `fabric-rdma` or `pcie-spdk`). The fields that would describe the namespace itself
@@ -814,9 +881,10 @@ name stands for a defect.
 | --- | --- | --- |
 | `W4` | The lane's job in the bench workflow: a boot that selects the rocm-ernic `s3` backend with the compose override. | The lane `vm1-s3`. |
 | `W10` | Done: the lane `vm1-pcie` has its job and runs its storage cases. | Nothing now; runs before 2026-12-02 list the lane under it. |
-| `W11` | The integration build: a bench-only job that merges the listed `for-upstream/` branches in its workspace and builds nixlbench from the result, so that a change not yet on the wheels branch reaches a lane. | Every case that needs such a change: with `W13`, `W14` and `W15` below. |
-| `W13` | The vendor-neutral `NVME_KV` plugin and its nixlbench backend. | The Key Value cases of `vm1-pcie` and `vm1-fabric`. |
+| `W11` | Done: [the integration build](#the-integration-build). | Nothing now; runs before 2026-12-03 list cases under it. |
+| `W13` | Done: the `NVME_KV` plugin and its nixlbench backend are on `for-upstream/feat/nvme-kv-nixlbench`, and `vm1-pcie-kv` runs them. | Nothing now; runs before 2026-12-03 list cases under it. |
 | `W14` | The hipObject engine of the OBJ plugin. | The S3-over-RDMA cases of `vm1-s3`. |
+| `W16` | A lane that boots the `vm1-fabric` stack and runs the integration build's nixlbench on its Key Value namespace, once the plugin is known to work over NVMe-over-Fabrics. | The Key Value cases of `vm1-fabric`. |
 | `W15` | LIBFABRIC selecting its verbs provider, and a libfabric built with verbs in the guests. | The lane `vm2-lfverbs`. |
 | `E8` | The answer to E8: whether the LIBFABRIC plugin loads in each environment, which libfabric it resolves and which interface it binds. | The LIBFABRIC tcp cases of `bench-container` and `vm2-net`. |
 | `ucx-shm-ep` | A UCX transport list that works for shared memory. With `UCX_TLS=shm`, and with `shm,self` and `posix,sysv,self`, nixlbench fails at endpoint creation with "Destination is unreachable". | The UCX shm cases of `bench-container`. |
@@ -937,8 +1005,8 @@ What the SPDK controller can be given, found when its probe was written:
   wants every namespace to name its own, and this SPDK names it for the Key
   Value one only. The guest logs `Command set not reported for nsid:1` and
   makes no block device. qemu-tool takes one SPDK server a guest, so the Key
-  Value cases of `vm1-pcie` need a boot of their own, with `kv:mem` alone, or
-  an SPDK that reports the command set of a block namespace.
+  Value cases have a boot of their own, the lane `vm1-pcie-kv` with `kv:mem`
+  alone, until an SPDK reports the command set of a block namespace.
 - **The Key Value namespace itself works.** On a controller that had one, a
   value stored with opcode 0x01 through `nvme io-passthru` came back from
   opcode 0x02 with its length, and a key that was never stored gave the

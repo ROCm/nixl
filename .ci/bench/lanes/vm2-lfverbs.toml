@@ -8,7 +8,7 @@ env_class = "gha-kvm-vm2"
 timing_trust = "emulated"
 topology = "two-host"
 status = "blocked"
-blocked_by = ["W15", "W11"]
+blocked_by = ["W15"]
 aa_case = ""
 description = "The two guests of vm2-net: LIBFABRIC over its verbs provider between host and GPU memory"
 

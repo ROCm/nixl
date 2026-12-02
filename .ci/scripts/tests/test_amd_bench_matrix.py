@@ -65,7 +65,8 @@ LISTED = {
     "vm2-net": {"pr": 0, "nightly": 36},
     "vm1-loop": {"pr": 0, "nightly": 21},
     "vm1-fabric": {"pr": 0, "nightly": 39},
-    "vm1-pcie": {"pr": 0, "nightly": 39},
+    "vm1-pcie": {"pr": 0, "nightly": 28},
+    "vm1-pcie-kv": {"pr": 0, "nightly": 14},
 }
 ACTIVE_LANES = (
     "bench-container",
@@ -74,6 +75,7 @@ ACTIVE_LANES = (
     "vm1-loop",
     "vm1-fabric",
     "vm1-pcie",
+    "vm1-pcie-kv",
 )
 PR_LANES = ("bench-container", "vm1-local")
 # What a lane job sets in its env template, and never a value of its own.
@@ -109,6 +111,10 @@ TEMPLATES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset(("blkdev", "gpu", "io_uring")),
         frozenset(("hosts.guest.ssh_config", "vars.gusli_blkdev")),
     ),
+    "gha-kvm-vm1-spdk-kv": (
+        frozenset(("gpu",)),
+        frozenset(("hosts.guest.ssh_config", "vars.kv_dev")),
+    ),
 }
 # Per VM env class: the names its guests have in the SSH configuration the lane
 # job writes ('amd_bench_stack.sh ssh'), whatever qemu-tool calls the guests.
@@ -118,6 +124,7 @@ GUEST_ALIASES = {
     "gha-kvm-vm1-loopback": {"guest"},
     "gha-kvm-vm1-nvmeof": {"guest"},
     "gha-kvm-vm1-spdk": {"guest"},
+    "gha-kvm-vm1-spdk-kv": {"guest"},
 }
 # A ROCm install path or release, as in "/opt/rocm", "ROCM_PATH", "core-10.2",
 # "ROCm 10.2", "rocm10_2" and "rocm-10.2.0".
@@ -138,6 +145,7 @@ ENV_VARS = frozenset(
         "ais_dir",
         "gusli_file",
         "gusli_blkdev",
+        "kv_dev",
         "redis_host",
         "redis_port",
         "s3_endpoint",
@@ -235,7 +243,10 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(total % case.threads, 0)
                 self.assertEqual(self.number(case, "num_iter") % partition, 0)
                 self.assertEqual(self.number(case, "warmup_iter") % partition, 0)
-                self.assertIs(self.flags(case)["check_consistency"], True)
+                # nixlbench has no data check for NVME_KV and refuses the flag;
+                # a blocked case's flags are not yet the whole command line.
+                kv = case.backend == "NVME_KV" and case.status == "active"
+                self.assertIs(self.flags(case)["check_consistency"], not kv)
 
     def test_runner_caps(self) -> None:
         for lane in self.matrix.lanes.values():
@@ -378,8 +389,16 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(dict(families), LBA_STD)
         for name in ("vm1-fabric", "vm1-pcie"):
             self.assertEqual(storage(name), local, name)
+        # KV-STD: beside the storage set over the fabric, where one boot has
+        # both kinds of namespace, and in a lane of its own on local PCIe.
+        for name in ("vm1-fabric", "vm1-pcie-kv"):
             kv = [c for c in self.matrix.lanes[name].cases if c.backend == "NVME_KV"]
             self.assertEqual(len(kv), KV_STD, name)
+        self.assertEqual(
+            {c.workload_key for c in self.matrix.lanes["vm1-fabric"].cases}
+            >= {c.workload_key for c in self.matrix.lanes["vm1-pcie-kv"].cases},
+            True,
+        )
 
     def test_the_active_storage_lanes_declare_the_same_storage_pairs(self) -> None:
         # A ratio exists only where the matrix declares the pair, so a lane
@@ -406,13 +425,15 @@ class MatrixTest(unittest.TestCase):
                     if lane.status == "blocked":
                         self.assertEqual(case.status, "blocked")
 
-    def test_only_the_six_lanes_are_active(self) -> None:
+    def test_only_the_seven_lanes_are_active(self) -> None:
         active = [
             lane.name for lane in self.matrix.lanes.values() if lane.status == "active"
         ]
         self.assertEqual(sorted(active), sorted(ACTIVE_LANES))
         for case in self.cases():
-            if case.backend in ("LIBFABRIC", "NVME_KV"):
+            # NVME_KV runs where the lane has the integration build.
+            kv = case.backend == "NVME_KV" and case.lane != "vm1-pcie-kv"
+            if case.backend == "LIBFABRIC" or kv:
                 self.assertEqual(case.status, "blocked", case.case_key)
 
     def test_pr_tier_is_the_s_cases_of_two_lanes(self) -> None:
@@ -449,7 +470,7 @@ class MatrixTest(unittest.TestCase):
                     self.assertEqual(lane.aa_case, "")
                     continue
                 (case,) = [c for c in lane.cases if c.case_key == lane.aa_case]
-                self.assertIn(case.profile, ("N", "N-r"))
+                self.assertIn(case.profile, ("N", "N-r", "KV-W"))
                 self.assertEqual(case.op, "WRITE")
                 self.assertEqual(case.status, "active")
                 self.assertTrue(case.sentinel)

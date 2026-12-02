@@ -1,0 +1,67 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+schema = 1
+lane = "vm1-pcie-kv"
+lane_id = "P-KV"
+env_class = "gha-kvm-vm1-spdk-kv"
+timing_trust = "emulated"
+topology = "single"
+status = "active"
+aa_case = "vm1-pcie-kv/kv/DRAM/WRITE/KV-W"
+description = "One rocjitsu guest and an SPDK vfio-user NVMe controller with a Key Value namespace: the NVME_KV plugin on local PCIe"
+
+# Runs the nixlbench of the integration build, not the night's wheel: the
+# NVME_KV plugin and its nixlbench backend are on a branch that is not on the
+# wheels branch yet. See integration.toml and amd-bench.md.
+#
+# KV-STD. nixlbench has no data check for this backend and refuses the flag,
+# so the profiles' check_consistency is turned off here: the plugin's own
+# tests and its nightly soak compare what they retrieve. A READ stores its
+# values first, and QUERY asks whether a key that was stored exists.
+
+[defaults]
+tier = "nightly"
+timeout_s = 180
+attach = "pcie-spdk"
+
+[[case]]
+key = "vm1-pcie-kv/kv/{init_mem}/WRITE/KV-W"
+workload = "kv/{init_mem}/WRITE/KV-W"
+profile = "KV-W"
+backend = "NVME_KV"
+tgt_mem = "KV"
+op = "WRITE"
+flags = { nvme_kv_device_name = "{kv_dev}", check_consistency = false }
+[case.axes]
+init_mem = ["DRAM", "VRAM"]
+[[case.when]]
+match = { init_mem = "DRAM" }
+set = { role = "track", sentinel = true }
+
+[[case]]
+key = "vm1-pcie-kv/kv/{init_mem}/READ/KV-R-{size}"
+workload = "kv/{init_mem}/READ/KV-R-{size}"
+profile = "KV-R-{size}"
+backend = "NVME_KV"
+tgt_mem = "KV"
+op = "READ"
+flags = { nvme_kv_device_name = "{kv_dev}", check_consistency = false }
+[case.axes]
+init_mem = ["DRAM", "VRAM"]
+size = [4096, 16384, 65536, 131072]
+
+[[case]]
+key = "vm1-pcie-kv/kv/DRAM/QUERY/KV-R-4096"
+workload = "kv/DRAM/QUERY/KV-R-4096"
+profile = "KV-R-4096"
+backend = "NVME_KV"
+tgt_mem = "KV"
+op = "QUERY"
+flags = { nvme_kv_device_name = "{kv_dev}", check_consistency = false }
+
+[[pair]]
+key = "vm1-pcie-kv/vram-dram/kv/WRITE/KV-W"
+kind = "vram-dram"
+num = "vm1-pcie-kv/kv/VRAM/WRITE/KV-W"
+den = "vm1-pcie-kv/kv/DRAM/WRITE/KV-W"
