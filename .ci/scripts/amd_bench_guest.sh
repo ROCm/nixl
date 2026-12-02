@@ -20,6 +20,10 @@
 #   pingpong IB ADDRESS an RDMA ping-pong against the NIC's own address
 #   disks-local         vm1-local: a file system on the first spare NVMe
 #                       drive, the second as the raw device
+#   disks-spdk SERIAL FS-NSID RAW-NSID
+#                       vm1-pcie: a file system on one namespace of the
+#                       controller with the serial number SERIAL, another as
+#                       the raw device
 #   blkdev DEV          hand DEV to this account and seed it for GUSLI
 #   blkdev-access DEV   whether DEV is still this account's after it was
 #                       opened for writing and closed
@@ -503,6 +507,71 @@ cmd_disks_local() {
   seed_and_report "/dev/${raw_blk}"
 }
 
+# --- the SPDK controller ----------------------------------------------------
+
+# The controller SPDK serves is told from QEMU's own, which are on the PCI
+# bus too, by the serial number the fleet overlay gives it.
+cmd_disks_spdk() {
+  local serial=$1 fs_nsid=$2 raw_nsid=$3
+  local root_src root_disk root_ctrls c ctrl d nsid why
+  local -a ctrls=()
+  local -A blk_of=()
+  [[ "$serial" =~ ^[A-Za-z0-9_-]+$ ]] || usage "disks-spdk wants a plain serial number"
+  for d in "$fs_nsid" "$raw_nsid"; do
+    [[ "$d" =~ ^[0-9]+$ ]] || usage "disks-spdk wants two namespace ids"
+  done
+  [ "$fs_nsid" != "$raw_nsid" ] || usage "disks-spdk wants two different namespace ids"
+  lsblk -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS
+  root_src=$(findmnt -no SOURCE /)
+  root_disk=$(lsblk -no PKNAME "$root_src" 2>/dev/null | awk 'NR == 1' || true)
+  root_ctrls=$(controllers_of "${root_disk:-${root_src#/dev/}}")
+
+  for c in /sys/class/nvme/nvme*; do
+    [ -r "$c/serial" ] || continue
+    [ "$(attr "$c/serial")" = "$serial" ] || continue
+    ctrls+=("$c")
+  done
+  if [ "${#ctrls[@]}" -ne 1 ]; then
+    echo "::error::${#ctrls[@]} NVMe controllers have the serial number ${serial}; the lane needs exactly one. The guest has: $(cat /sys/class/nvme/nvme*/serial 2>/dev/null | tr -s '[:space:]' ' ')"
+    exit 1
+  fi
+  ctrl=${ctrls[0]}
+  echo "${ctrl##*/}: transport $(cat "$ctrl/transport"), model $(attr "$ctrl/model"), serial ${serial}"
+  if [ "$(cat "$ctrl/transport")" != pcie ]; then
+    echo "::error::${ctrl##*/} has the serial number ${serial} but is not on the PCI bus"
+    exit 1
+  fi
+  if grep -qxF "$(readlink -f "$ctrl")" <<< "$root_ctrls"; then
+    echo "::error::${ctrl##*/} is the controller of the root file system"
+    exit 1
+  fi
+
+  # Names do not follow namespace ids, so each is looked up.
+  for d in "$ctrl"/nvme*n*; do
+    [ -e "$d/nsid" ] || continue
+    nsid=$(cat "$d/nsid")
+    blk_of[$nsid]=$(sed -E 's/c[0-9]+n/n/' <<< "${d##*/}")
+    echo "nsid ${nsid} is ${blk_of[$nsid]}"
+  done
+  for nsid in "$fs_nsid" "$raw_nsid"; do
+    if [ -z "${blk_of[$nsid]:-}" ]; then
+      echo "::error::${ctrl##*/} has no namespace ${nsid}"
+      root dmesg | grep -F "nvme ${ctrl##*/}:" | tail -n 10 || true
+      exit 1
+    fi
+    why=$(in_use "${blk_of[$nsid]}")
+    if [ -n "$why" ]; then
+      echo "::error::refusing to write to /dev/${blk_of[$nsid]}, nsid ${nsid} of ${ctrl##*/}: ${why}"
+      exit 1
+    fi
+  done
+
+  format_fs "/dev/${blk_of[$fs_nsid]}"
+  out FS_DEV "/dev/${blk_of[$fs_nsid]}"
+  out RAW_DEV "/dev/${blk_of[$raw_nsid]}"
+  seed_and_report "/dev/${blk_of[$raw_nsid]}"
+}
+
 # --- the NVMe-oF target -----------------------------------------------------
 
 # Whether a namespace may be written: it must be behind the fabric controller
@@ -905,6 +974,7 @@ main() {
     rdma:1) cmd_rdma "$@" ;;
     pingpong:2) cmd_pingpong "$@" ;;
     disks-local:0) cmd_disks_local ;;
+    disks-spdk:3) cmd_disks_spdk "$@" ;;
     blkdev:1) cmd_blkdev "$@" ;;
     blkdev-access:1) cmd_blkdev_access "$@" ;;
     nvmeof:7) cmd_nvmeof "$@" ;;

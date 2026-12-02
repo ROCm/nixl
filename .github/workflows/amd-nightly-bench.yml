@@ -30,7 +30,7 @@ on:
       lanes:
         description: >-
           Lanes to run, separated by spaces: all, bench-container, vm1-local,
-          vm2-net, vm1-loop, vm1-fabric.
+          vm2-net, vm1-loop, vm1-fabric, vm1-pcie.
         required: false
         type: string
         default: all

@@ -33,6 +33,8 @@
 #   preflight      require 'nixlbench --version' to run in every guest
 #   render         write env.json and run-meta.json and validate them
 #   diagnostics    collect logs and state; never fails
+#   spdk-check     vm1-pcie: check the SPDK server's image and record what it
+#                  serves
 #   fabric-down    vm1-fabric: unmount and disconnect; never fails
 #
 # The steps select the NIC backend as amd-bench-probe.yml does; change them
@@ -82,6 +84,13 @@ NVMEOF_FS=1:4096:1073741824
 NVMEOF_RAW=2:512:67108864
 NVMEOF_KV_NSID=3
 
+# vm1-pcie: the serial number the lane's overlay gives the controller SPDK
+# serves, and its namespaces: nsid 1 holds the file system and nsid 2 is the
+# raw device.
+SPDK_SERIAL=NIXL-SPDK-PCIE
+SPDK_FS_NSID=1
+SPDK_RAW_NSID=2
+
 # The fleet layers of a lane over the rocm-golden.xml of the pinned qemu-tool,
 # lowest first: the images every lane shares, then the lane's shape.
 COMMON_OVERLAY=.ci/rocjitsu/fleet-overlay-common.xml
@@ -110,6 +119,11 @@ case "$LANE" in
     OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-backends.xml)
     GUESTS=(guest)
     ERNIC_BACKEND=$NVMEOF_BACKEND
+    ;;
+  vm1-pcie)
+    OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-bench-pcie.xml)
+    GUESTS=(guest)
+    ERNIC_BACKEND=mesh
     ;;
   *)
     echo "::error::amd_bench_stack.sh has no lane of this name"
@@ -436,6 +450,41 @@ cmd_fleet_check() {
   runner_state "after the boot"
 }
 
+# The SPDK server is the one service of the lane's stack that the common
+# overlay does not pin, so its image is held to the lane's own overlay here.
+cmd_spdk_check() {
+  local ref qemu c serial served huge
+  [ "$LANE" = vm1-pcie ] || die "the lane ${LANE} has no SPDK server"
+  mkdir -p "$BENCH_DIAG"
+  overlay_value spdk-image
+  ref=$VALUE
+  [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]] \
+    || die "the lane's overlays (${OVERLAYS[*]}) do not pin <spdk-image> by digest"
+  # The tags say which libvfio-user each was built against.
+  overlay_value qemu-ref
+  qemu=$VALUE
+  vfu() { printf '%s\n' "${1%@*}" | sed -n 's/.*-\(vfu\.[0-9a-f]*\)$/\1/p'; }
+  if [ -z "$(vfu "$ref")" ] || [ "$(vfu "$ref")" != "$(vfu "$qemu")" ]; then
+    die "the SPDK image is built against libvfio-user '$(vfu "$ref")' and QEMU against '$(vfu "$qemu")'"
+  fi
+  grep -qF -- "image: \"${ref}\"" "${STACK_DIR}/docker-compose.yml" \
+    || die "the generated compose file runs no service from the pinned ${ref}"
+  serial=$(sed -n 's:.*<serial>\([^<]*\)</serial>.*:\1:p' "${GITHUB_WORKSPACE}/${OVERLAYS[1]}")
+  [ "$serial" = "$SPDK_SERIAL" ] \
+    || die "${OVERLAYS[1]} gives the SPDK controller the serial number '$(shown "$serial")', but the lane looks for ${SPDK_SERIAL}"
+  c=$(container_of spdk-1)
+  [ -n "$c" ] || die "the compose project ${STACK_NAME} has no spdk-1 container"
+  image_note spdk-1 "$c" "$ref"
+  docker logs "$c" > "${BENCH_DIAG}/spdk-1-boot.log" 2>&1 || true
+  # For the record: a runner reserves no hugepages, and the server then runs
+  # from a fixed pool.
+  served=$(sed -n 's/.*\[spdk-vfu\] \(serving .*\)$/\1/p' "${BENCH_DIAG}/spdk-1-boot.log" | tail -n 1)
+  huge=$(sed -n 's/.*\[spdk-vfu\] \(hugepages: .*\)$/\1/p' "${BENCH_DIAG}/spdk-1-boot.log" | tail -n 1)
+  echo "the SPDK server: ${served:-does not say what it serves}; ${huge:-hugepages: not logged}" \
+    | tee -a "${BENCH_DIAG}/notes.txt"
+  meta_set spdk_digest "${ref##*@}"
+}
+
 # Whether compose replaces "command" and "healthcheck.test" with the
 # override's, rather than appending to them, is what a fabric lane rests on.
 cmd_compose_merge() {
@@ -727,6 +776,12 @@ prepare_loop() {
   fi
 }
 
+prepare_pcie() {
+  guest_run guest disks-spdk.txt disks-spdk "$SPDK_SERIAL" "$SPDK_FS_NSID" "$SPDK_RAW_NSID" \
+    || die "the namespaces of the SPDK controller could not be prepared"
+  raw_device disks-spdk.txt
+}
+
 prepare_fabric() {
   bring_nic guest "$ERNIC_MAC" "${ERNIC_SUBNET}.11"
   guest_run guest nvmeof.txt nvmeof "$IFACE" "$ERNIC_PEER_IP" "$NVMEOF_NQN" \
@@ -741,6 +796,7 @@ cmd_prepare() {
     vm2-net) prepare_net ;;
     vm1-loop) prepare_loop ;;
     vm1-fabric) prepare_fabric ;;
+    vm1-pcie) prepare_pcie ;;
     *) die "the lane ${LANE} has no guest to prepare" ;;
   esac
 }
@@ -838,6 +894,12 @@ cmd_diagnostics() {
         > "${out}/ernic-${n}-usage.txt" 2>&1
     fi
   done
+  c=$(container_of spdk-1)
+  if [ -n "$c" ]; then
+    docker logs "$c" > "${out}/spdk-1.log" 2>&1
+    docker stats --no-stream --format 'memory {{.MemUsage}}, CPU {{.CPUPerc}}' "$c" \
+      > "${out}/spdk-1-usage.txt" 2>&1
+  fi
   if [ -f "${STACK_DIR}/docker-compose.yml" ]; then
     cp "${STACK_DIR}/docker-compose.yml" "$out/"
     cp "${STACK_DIR}/docker-compose.override.yml" "$out/" 2>/dev/null
@@ -879,6 +941,7 @@ case "${1:-}" in
   fleet-check) cmd_fleet_check ;;
   compose-merge) cmd_compose_merge ;;
   backend-check) cmd_backend_check ;;
+  spdk-check) cmd_spdk_check ;;
   ssh) cmd_ssh ;;
   rocm) cmd_rocm ;;
   gpu) cmd_gpu ;;
