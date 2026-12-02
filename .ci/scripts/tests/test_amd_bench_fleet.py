@@ -827,6 +827,40 @@ class NvmeKvOverlayTest(unittest.TestCase):
         self.assertIn(f"        default: {default[0]}\n", workflow)
 
 
+class SpdkOverlayTest(unittest.TestCase):
+    """fleet-overlay-bench-pcie.xml, which the spdk-pcie probe boots."""
+
+    OVERLAY = OVERLAYS / "fleet-overlay-bench-pcie.xml"
+
+    def value(self, element: str) -> str:
+        layers = [ci.read_layer(OVERLAYS / COMMON), ci.read_layer(self.OVERLAY)]
+        value = ci.effective(layers, element)
+        assert value is not None, element
+        return value
+
+    def test_the_spdk_image_is_pinned_and_matches_qemus_vfio_user(self) -> None:
+        spdk, qemu = self.value("spdk-image"), self.value("qemu-ref")
+        self.assertRegex(spdk, r"@sha256:[0-9a-f]{64}$")
+        built = [re.search(r"-(vfu\.[0-9a-f]+)@", ref) for ref in (spdk, qemu)]
+        self.assertTrue(all(built), (spdk, qemu))
+        self.assertEqual(*(found.group(1) for found in built if found))
+
+    def test_no_key_value_namespace_is_beside_the_block_ones(self) -> None:
+        # With one, Linux makes no block device for the others: see the file.
+        text = self.OVERLAY.read_text(encoding="utf-8")
+        namespaces = re.findall(r"<namespaces>([^<]*)</namespaces>", text)
+        self.assertEqual(len(namespaces), 1)
+        kinds = [spec.split(":")[:2] for spec in namespaces[0].split(",")]
+        self.assertEqual(kinds, [["lba", "aio"], ["lba", "aio"]])
+
+    def test_the_probe_looks_for_the_serial_the_overlay_gives(self) -> None:
+        text = self.OVERLAY.read_text(encoding="utf-8")
+        serial = re.findall(r"<serial>([^<]*)</serial>", text)
+        probe = (WORKFLOWS / "amd-bench-probe.yml").read_text(encoding="utf-8")
+        self.assertEqual(serial, re.findall(r"(?m)^      SPDK_SERIAL: (\S+)$", probe))
+        self.assertIn(self.OVERLAY.name, probe)
+
+
 class WorkflowTextTest(unittest.TestCase):
     """What the workflows ask of the helpers, read as text."""
 

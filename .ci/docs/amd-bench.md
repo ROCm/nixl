@@ -805,7 +805,7 @@ name stands for a defect.
 | Code | Waits for | Blocks |
 | --- | --- | --- |
 | `W4` | The lane's job in the bench workflow: a boot that selects the rocm-ernic `s3` backend with the compose override. | The lane `vm1-s3`. |
-| `W10` | An SPDK vfio-user NVMe controller in the guest's stack. | The lane `vm1-pcie`. |
+| `W10` | The lane's job in the bench workflow and its preparation of the SPDK controller's namespaces. The controller itself boots at the current pin: the `spdk-pcie` probe. | The lane `vm1-pcie`. |
 | `W11` | The integration build: a bench-only job that merges the listed `for-upstream/` branches in its workspace and builds nixlbench from the result, so that a change not yet on the wheels branch reaches a lane. | Every case that needs such a change: with `W13`, `W14` and `W15` below. |
 | `W13` | The vendor-neutral `NVME_KV` plugin and its nixlbench backend. | The Key Value cases of `vm1-pcie` and `vm1-fabric`. |
 | `W14` | The hipObject engine of the OBJ plugin. | The S3-over-RDMA cases of `vm1-s3`. |
@@ -831,13 +831,14 @@ fails the run.
 | --- | --- | --- |
 | `guest-facts` | Boots the guest of the `vm1-local` lane and runs [`amd_bench_probe_guest.py`](../scripts/amd_bench_probe_guest.py) in it: limits, disk, kernel modules, tools, ROCm, NVMe, RDMA, the cost of `apt-get update`. Records the runner's free disk, CPUs and memory before the boot, after it and at the end. | `amd-bench-probe-guest-facts` |
 | `ernic-backend` | One job per backend, `loopback`, `nvmeof` and `s3`; `ernic-backend-<lane>` selects one. Boots one guest with that rocm-ernic backend and uses it from the guest. | `amd-bench-probe-ernic-backend-<lane>` |
+| `spdk-pcie` | Boots the guest of the `vm1-pcie` lane, which has an NVMe controller that SPDK serves over vfio-user on its PCI bus, and runs [`amd_bench_probe_spdk_guest.sh`](../scripts/amd_bench_probe_spdk_guest.sh) in it: finds the controller by its serial number, makes a file system on its first namespace and reads back what it writes, with `O_DIRECT` and with io_uring, and does raw I/O on the second. | `amd-bench-probe-spdk-pcie` |
 | `container-uring` | Calls `io_uring_setup` in an `ubuntu:24.04` job container, once with the default seccomp profile and once unconfined. Allowed to fail. | `amd-bench-probe-container-uring-<seccomp>` |
 
 Each job writes a table of its checks to the run's summary page. The artifact
 holds the same checks as `checks.json`, with `guest-facts.json` or
 `io-uring.json` beside it where the guest script ran. A check is `pass`,
 `fail`, `warn`, `skip` or `info`; only `fail` fails the job, and several checks
-are there to record an answer, not to pass. The two VM jobs also upload a
+are there to record an answer, not to pass. The VM jobs also upload a
 `-diagnostics` artifact with the guest and container logs, the override file
 and the merged compose configuration.
 
@@ -913,7 +914,28 @@ The programme measures two different NVMe devices, as separate lanes:
 | The guest reaches it by | `nvme connect -t rdma` across the emulated NIC | The PCI bus; no network |
 | Controller `transport` in sysfs | `rdma` | `pcie` |
 | Namespaces | LBA and Key Value | LBA and Key Value |
-| Available | Now, with the override above | With the SPDK stack of qemu-tool, at a later pin |
+| Available | Now, with the override above | At the current pin, with [`fleet-overlay-bench-pcie.xml`](../rocjitsu/fleet-overlay-bench-pcie.xml); the `spdk-pcie` probe boots it |
+
+What the SPDK controller can be given, found when its probe was written:
+
+- **Its block namespaces are files, not memory.** A runner reserves no
+  hugepages, the SPDK server then has one pool of 1024 MB for everything, and
+  the fleet file of the pinned qemu-tool cannot make it larger. Namespaces of
+  `lba:malloc` that do not fit in it stop the server at start, and the boot
+  with it. `lba:aio` namespaces are sparse files of 1 GiB in the server's
+  container and take nothing from the pool.
+- **Block and Key Value namespaces do not go on one controller.** With a Key
+  Value namespace the controller offers more than one command set, Linux then
+  wants every namespace to name its own, and this SPDK names it for the Key
+  Value one only. The guest logs `Command set not reported for nsid:1` and
+  makes no block device. qemu-tool takes one SPDK server a guest, so the Key
+  Value cases of `vm1-pcie` need a boot of their own, with `kv:mem` alone, or
+  an SPDK that reports the command set of a block namespace.
+- **The Key Value namespace itself works.** On a controller that had one, a
+  value stored with opcode 0x01 through `nvme io-passthru` came back from
+  opcode 0x02 with its length, and a key that was never stored gave the
+  status "KV key does not exist". A Key Value command sent to a block
+  namespace is not refused: it writes blocks. Address it by namespace id.
 
 A Key Value namespace has no block device, only a generic one, `/dev/ngXnY`.
 Device names do not follow namespace ids, and the guest also has the spare
