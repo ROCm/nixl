@@ -44,6 +44,7 @@ VM_LANES = {
     "vm2-net": (2, "fleet-overlay-bench-net.xml"),
     "vm1-loop": (1, "fleet-overlay-backends.xml"),
     "vm1-fabric": (1, "fleet-overlay-backends.xml"),
+    "vm1-pcie": (1, "fleet-overlay-bench-pcie.xml"),
 }
 FABRIC_LANES = ("vm1-loop", "vm1-fabric")
 # The overlay each rocjitsu wheel test lays over the common one.
@@ -579,9 +580,13 @@ class LaneLayersTest(Scratch):
             with self.subTest(lane=lane):
                 own = ci.read_layer(OVERLAYS / name)
                 self.assertEqual(own.repeated, ())
-                # Only the common overlay names an image.
+                # Only the common overlay names an image, but for the SPDK
+                # server's, which one lane alone has.
                 self.assertEqual(set(own.values) & set(ci.PIN_ELEMENTS), set())
-                self.assertNotIn("sha256:", own.data.decode("utf-8"))
+                text = own.data.decode("utf-8")
+                if lane == "vm1-pcie":
+                    text = text.replace(own.values["spdk-image"], "")
+                self.assertNotIn("sha256:", text)
                 self.assertEqual(effective(lane, "vm-nvme-vram"), "false")
                 self.assertEqual(effective(lane, "sdxi-per-vm"), "0")
                 self.assertEqual(effective(lane, "vm-count"), str(guests))
@@ -859,6 +864,17 @@ class SpdkOverlayTest(unittest.TestCase):
         probe = (WORKFLOWS / "amd-bench-probe.yml").read_text(encoding="utf-8")
         self.assertEqual(serial, re.findall(r"(?m)^      SPDK_SERIAL: (\S+)$", probe))
         self.assertIn(self.OVERLAY.name, probe)
+
+    def test_the_lane_looks_for_the_serial_and_the_namespaces(self) -> None:
+        text = self.OVERLAY.read_text(encoding="utf-8")
+        serial = re.findall(r"<serial>([^<]*)</serial>", text)
+        stack = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")
+        self.assertEqual(serial, re.findall(r"(?m)^SPDK_SERIAL=(\S+)$", stack))
+        # The overlay's two namespaces, in the order it lists them.
+        nsids = re.findall(r"(?m)^SPDK_(?:FS|RAW)_NSID=(\d+)$", stack)
+        self.assertEqual(nsids, ["1", "2"])
+        guest = (SCRIPTS / "amd_bench_guest.sh").read_text(encoding="utf-8")
+        self.assertIn('disks-spdk:3) cmd_disks_spdk "$@" ;;', guest)
 
 
 class WorkflowTextTest(unittest.TestCase):

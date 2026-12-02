@@ -141,9 +141,10 @@ there, see [Publishing](#publishing). Neither can change the result of
 | `vm2-net` | Two guests on the rocm-ernic mesh ([`fleet-overlay-bench-net.xml`](../rocjitsu/fleet-overlay-bench-net.xml)). | `gha-kvm-vm2` | `gpu`, `rdma`, `two_hosts` | `nightly` |
 | `vm1-loop` | One guest and the rocm-ernic `loopback` backend ([`fleet-overlay-backends.xml`](../rocjitsu/fleet-overlay-backends.xml)). | `gha-kvm-vm1-loopback` | `gpu`, `rdma` | `nightly` |
 | `vm1-fabric` | One guest and the rocm-ernic `nvmeof` backend, the same overlay. | `gha-kvm-vm1-nvmeof` | `blkdev`, `gpu`, `io_uring` | `nightly` |
+| `vm1-pcie` | One guest with an NVMe controller that SPDK serves over vfio-user on its PCI bus ([`fleet-overlay-bench-pcie.xml`](../rocjitsu/fleet-overlay-bench-pcie.xml)): ext4 on its namespace 1, namespace 2 raw. | `gha-kvm-vm1-spdk` | `blkdev`, `gpu`, `io_uring` | `nightly` |
 
 The container lane is [`amd-bench-container.yml`](../../.github/workflows/amd-bench-container.yml)
-and the four VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
+and the five VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
 The VM lanes run the ROCm 10.2 backend only, which is what the guest image
 of qemu-tool v3.0.0 carries. The runner,
 [`amd_bench_run.py`](../scripts/amd_bench_run.py), runs on the hosted runner
@@ -195,7 +196,7 @@ makes no device suspect and no case is skipped for it; see
 | --- | --- | --- | --- |
 | `bench-container` | 45 minutes | 33 minutes from the job's first step | No |
 | `vm1-local` | 60 minutes | 46 minutes | No |
-| `vm2-net`, `vm1-loop`, `vm1-fabric` | 60 minutes | 46 minutes | Yes |
+| `vm2-net`, `vm1-loop`, `vm1-fabric`, `vm1-pcie` | 60 minutes | 46 minutes | Yes |
 
 The runner starts no case that could not end, kill included, before the
 budget does; the rest are recorded as `skip` with the reason `budget` and the
@@ -205,7 +206,7 @@ diagnostics, the uploads and the teardown.
 No case is `required` yet, so a case that fails is a record and does not fail
 its lane. A lane job fails when its set-up fails, when
 `nixlbench --version` does not run from the installed wheels, or when the
-runner itself cannot run. For the three lanes that are allowed to fail that
+runner itself cannot run. For the four lanes that are allowed to fail that
 is a warning on the bench run; for `bench-container` and `vm1-local` it fails
 the bench run, and nothing else.
 
@@ -276,10 +277,17 @@ than the one that holds `/`, unmounted, with no partition and no signature, of
 exactly 1 TiB, in the order of their serial numbers. With one such drive the
 lane runs without the raw device; with none it fails.
 
-The two lanes run the same storage workloads on different namespaces: 1 TiB
+`vm1-pcie` finds its controller by the serial number its overlay gives it,
+`NIXL-SPDK-PCIE`, and the two namespaces by their ids, never by a device's
+name: QEMU's own NVMe is on the PCI bus too, and names follow neither. The
+namespaces are sparse files of 1 GiB in the SPDK server's container. The job
+checks that the server runs the image the overlay pins and records its digest
+as `spdk_digest`.
+
+The three lanes run the same storage workloads on different namespaces: 1 TiB
 drives with 512-byte blocks in `vm1-local`, the two namespaces above in
-`vm1-fabric`. A record tells them apart by its `attach` (`pcie-qemu` or
-`fabric-rdma`). The fields that would describe the namespace itself
+`vm1-fabric`, and the SPDK controller's in `vm1-pcie`. A record tells them
+apart by its `attach` (`pcie-qemu`, `fabric-rdma` or `pcie-spdk`). The fields that would describe the namespace itself
 (`target_impl`, `ns_type`, `ns_lba_bs`, `ns_bytes`) are not filled in yet and
 are `null` in every record; the block size and size the lane checked are in
 its diagnostics artifact.
@@ -805,7 +813,7 @@ name stands for a defect.
 | Code | Waits for | Blocks |
 | --- | --- | --- |
 | `W4` | The lane's job in the bench workflow: a boot that selects the rocm-ernic `s3` backend with the compose override. | The lane `vm1-s3`. |
-| `W10` | The lane's job in the bench workflow and its preparation of the SPDK controller's namespaces. The controller itself boots at the current pin: the `spdk-pcie` probe. | The lane `vm1-pcie`. |
+| `W10` | Done: the lane `vm1-pcie` has its job and runs its storage cases. | Nothing now; runs before 2026-12-02 list the lane under it. |
 | `W11` | The integration build: a bench-only job that merges the listed `for-upstream/` branches in its workspace and builds nixlbench from the result, so that a change not yet on the wheels branch reaches a lane. | Every case that needs such a change: with `W13`, `W14` and `W15` below. |
 | `W13` | The vendor-neutral `NVME_KV` plugin and its nixlbench backend. | The Key Value cases of `vm1-pcie` and `vm1-fabric`. |
 | `W14` | The hipObject engine of the OBJ plugin. | The S3-over-RDMA cases of `vm1-s3`. |

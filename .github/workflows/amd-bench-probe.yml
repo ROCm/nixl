@@ -523,8 +523,8 @@ jobs:
           path: amd-bench-probe-diagnostics/
           if-no-files-found: warn
 
-  # The controller of the vm1-pcie lane, before the lane is run: a blocked
-  # lane's set-up fails as one job, and this says which part of it.
+  # The controller of the vm1-pcie lane, on its own: a lane's set-up fails as
+  # one job, and this says which part of it.
   spdk-pcie:
     name: SPDK NVMe controller on PCIe
     needs: plan

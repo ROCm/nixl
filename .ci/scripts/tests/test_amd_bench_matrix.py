@@ -65,8 +65,16 @@ LISTED = {
     "vm2-net": {"pr": 0, "nightly": 36},
     "vm1-loop": {"pr": 0, "nightly": 21},
     "vm1-fabric": {"pr": 0, "nightly": 39},
+    "vm1-pcie": {"pr": 0, "nightly": 39},
 }
-ACTIVE_LANES = ("bench-container", "vm1-local", "vm2-net", "vm1-loop", "vm1-fabric")
+ACTIVE_LANES = (
+    "bench-container",
+    "vm1-local",
+    "vm2-net",
+    "vm1-loop",
+    "vm1-fabric",
+    "vm1-pcie",
+)
 PR_LANES = ("bench-container", "vm1-local")
 # What a lane job sets in its env template, and never a value of its own.
 JOB = "@job"
@@ -97,6 +105,10 @@ TEMPLATES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset(("blkdev", "gpu", "io_uring")),
         frozenset(("hosts.guest.ssh_config", "vars.gusli_blkdev")),
     ),
+    "gha-kvm-vm1-spdk": (
+        frozenset(("blkdev", "gpu", "io_uring")),
+        frozenset(("hosts.guest.ssh_config", "vars.gusli_blkdev")),
+    ),
 }
 # Per VM env class: the names its guests have in the SSH configuration the lane
 # job writes ('amd_bench_stack.sh ssh'), whatever qemu-tool calls the guests.
@@ -105,6 +117,7 @@ GUEST_ALIASES = {
     "gha-kvm-vm2": {"guest1", "guest2"},
     "gha-kvm-vm1-loopback": {"guest"},
     "gha-kvm-vm1-nvmeof": {"guest"},
+    "gha-kvm-vm1-spdk": {"guest"},
 }
 # A ROCm install path or release, as in "/opt/rocm", "ROCM_PATH", "core-10.2",
 # "ROCm 10.2", "rocm10_2" and "rocm-10.2.0".
@@ -393,7 +406,7 @@ class MatrixTest(unittest.TestCase):
                     if lane.status == "blocked":
                         self.assertEqual(case.status, "blocked")
 
-    def test_only_the_five_lanes_are_active(self) -> None:
+    def test_only_the_six_lanes_are_active(self) -> None:
         active = [
             lane.name for lane in self.matrix.lanes.values() if lane.status == "active"
         ]

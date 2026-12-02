@@ -3,9 +3,9 @@
 SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 
-qemu-tool fleet overlay for the spdk-pcie job of amd-bench-probe.yml and,
-once it runs, the vm1-pcie lane of .github/workflows/amd-bench-vm.yml,
-layered over fleet-overlay-common.xml, which names the other images. One
+qemu-tool fleet overlay for the vm1-pcie lane of
+.github/workflows/amd-bench-vm.yml and the spdk-pcie job of
+amd-bench-probe.yml, layered over fleet-overlay-common.xml, which names the other images. One
 guest with an NVMe controller on its PCI bus that SPDK serves over vfio-user.
 -->
 <fleet xmlns="http://qemu-tool/fleet/1.0">

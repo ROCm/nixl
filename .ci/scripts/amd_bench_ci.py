@@ -65,7 +65,14 @@ except ImportError:
     sys.exit("amd_bench_lib.py must sit beside this script")
 
 # The lanes amd-nightly-bench.yml has a job for, in the order they are planned.
-LANES = ("bench-container", "vm1-local", "vm2-net", "vm1-loop", "vm1-fabric")
+LANES = (
+    "bench-container",
+    "vm1-local",
+    "vm2-net",
+    "vm1-loop",
+    "vm1-fabric",
+    "vm1-pcie",
+)
 CONTAINER_LANE = "bench-container"
 # A failure of any other lane is reported and does not fail its job.
 HARD_LANES = ("bench-container", "vm1-local")

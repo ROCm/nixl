@@ -5,8 +5,9 @@ name: AMD Bench - VM Lane
 
 # Runs one nixlbench lane of .ci/bench in rocjitsu guests: vm1-local (one
 # guest, two spare NVMe drives), vm2-net (two guests on the emulated NICs'
-# mesh), vm1-loop (one guest, the NIC's loopback backend) or vm1-fabric (one
-# guest, the NIC's NVMe-over-Fabrics target). The runner,
+# mesh), vm1-loop (one guest, the NIC's loopback backend), vm1-fabric (one
+# guest, the NIC's NVMe-over-Fabrics target) or vm1-pcie (one guest, an NVMe
+# controller SPDK serves on its PCI bus). The runner,
 # .ci/scripts/amd_bench_run.py, stays on the hosted runner and reaches the
 # guests over ssh. The records and the diagnostics are uploaded as artifacts;
 # nothing is published. See .ci/docs/amd-bench.md.
@@ -35,6 +36,8 @@ name: AMD Bench - VM Lane
 #   - The Docker Hub images under docker.io/sbates130272 that
 #     .ci/rocjitsu/fleet-overlay-common.xml pins by digest: QEMU, the device
 #     servers and the guest disk.
+#   - vm1-pcie only: the SPDK image under docker.io/sbates130272 that
+#     .ci/rocjitsu/fleet-overlay-bench-pcie.xml pins by digest.
 #   - vm2-net only: docker.io/library/alpine:3.20 and Alpine's package mirror,
 #     from which qemu-tool builds the image that bridges the guests' NICs.
 
@@ -62,7 +65,7 @@ on:
         required: true
         type: string
       lane:
-        description: The lane to run, one of vm1-local, vm2-net, vm1-loop and vm1-fabric.
+        description: The lane to run, one of vm1-local, vm2-net, vm1-loop, vm1-fabric and vm1-pcie.
         required: true
         type: string
       artifact-suffix:
@@ -160,8 +163,8 @@ jobs:
           || fail "the runner's python3 is older than 3.11, which amd_bench_run.py needs"
         # A rejected value is never echoed.
         case "$LANE" in
-          vm1-local|vm2-net|vm1-loop|vm1-fabric) ;;
-          *) fail "lane must be vm1-local, vm2-net, vm1-loop or vm1-fabric" ;;
+          vm1-local|vm2-net|vm1-loop|vm1-fabric|vm1-pcie) ;;
+          *) fail "lane must be vm1-local, vm2-net, vm1-loop, vm1-fabric or vm1-pcie" ;;
         esac
         case "$TIER" in
           pr|nightly|weekly) ;;
@@ -363,6 +366,11 @@ jobs:
     - name: Check the backend took effect
       if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric'
       run: bash .ci/scripts/amd_bench_stack.sh backend-check
+
+    # The fifth image, which only this lane's fleet has.
+    - name: Check the SPDK server
+      if: inputs.lane == 'vm1-pcie'
+      run: bash .ci/scripts/amd_bench_stack.sh spdk-check
 
     # Under the lanes' own aliases, from what the action reports of each
     # guest.
