@@ -2,6 +2,93 @@
  "schema": 1,
  "runs": [
   {
+   "stamp": "20261202T033659Z",
+   "run_id": 46803791463,
+   "upstream_main_sha": "428569fb5900833849c62519f7533113f8010bce",
+   "branches": [
+    {
+     "branch": "main",
+     "slug": "main",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "48e38422d12fb9846ec1c70e06af149688b53c09"
+    },
+    {
+     "branch": "for-upstream/ci/rocm-image",
+     "slug": "for-upstream-ci-rocm-image",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "55dc7fe8dfde830591c4a6a9fe29563a69fd28e3"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-nixlbench",
+     "slug": "for-upstream-feat-nvme-kv-nixlbench",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "97016f688ce485996107f32ab22db622d2643bb4"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-plugin",
+     "slug": "for-upstream-feat-nvme-kv-plugin",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "a6e662eaffd8a34d54277d0b6f49b2112f54abd3"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf",
+     "slug": "for-upstream-feat-posix-uring-dmabuf",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "4136cb6502f52ed44d59e4926efb44510e4c0c0c"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf-queue",
+     "slug": "for-upstream-feat-posix-uring-dmabuf-queue",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "a4148f2425248169adf4d8b3aac9a22176c11b9d"
+    },
+    {
+     "branch": "for-upstream/feat/rocm-wheels",
+     "slug": "for-upstream-feat-rocm-wheels",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261202",
+     "sha": "4261d5df679f82797586cabdb8718bf350fbbb65"
+    },
+    {
+     "branch": "for-upstream/fix/libfabric-hip-nodiscard",
+     "slug": "for-upstream-fix-libfabric-hip-nodiscard",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "688febefba74dbdbc8421ce32be9e01b2f09fbd0"
+    },
+    {
+     "branch": "for-upstream/fix/nixlbench-asio-recv-timeout",
+     "slug": "for-upstream-fix-nixlbench-asio-recv-timeout",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "b8ee418f5489d59e9957437f13a54b5659c79f2b"
+    },
+    {
+     "branch": "for-upstream/fix/rocm-import-without-torch",
+     "slug": "for-upstream-fix-rocm-import-without-torch",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "d300b75ab20e8ee7ed89c71c2e8258ef3828d491"
+    }
+   ]
+  },
+  {
    "stamp": "20261201T165258Z",
    "run_id": 46696402957,
    "upstream_main_sha": "48e38422d12fb9846ec1c70e06af149688b53c09",
