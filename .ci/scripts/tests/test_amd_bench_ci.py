@@ -53,6 +53,7 @@ JOB_SETS = {
     "vm1-loop": ["hosts.guest.ssh_config=/t/cfg"],
     "vm1-fabric": ["hosts.guest.ssh_config=/t/cfg", "vars.gusli_blkdev=/dev/nvme1n2"],
     "vm1-pcie": ["hosts.guest.ssh_config=/t/cfg", "vars.gusli_blkdev=/dev/nvme0n2"],
+    "vm1-pcie-kv": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n1"],
 }
 JOB_SETS_ARGS = [arg for item in JOB_SETS["vm1-local"] for arg in ("--set", item)]
 BASE_META: dict[str, Any] = {
@@ -150,6 +151,97 @@ class PlanTest(Scratch):
         else:
             path.write_text(text, encoding="utf-8")
         return target
+
+    def integration(self, text: str) -> pathlib.Path:
+        """A copy of the matrix with an integration.toml."""
+        target = self.matrix_with(
+            "vm1-loop", (MATRIX / "lanes/vm1-loop.toml").read_text()
+        )
+        (target / ci.INTEGRATION_FILE).write_text(text, encoding="utf-8")
+        return target
+
+    def test_without_an_integration_file_no_build_is_planned(self) -> None:
+        code, outputs, _, _ = self.plan()
+        self.assertEqual(code, 0)
+        self.assertEqual(outputs["integration"], "")
+        self.assertEqual(json.loads(outputs["vm-integration"]), {"include": []})
+
+    def test_the_integration_lanes_run_for_the_base_alone(self) -> None:
+        matrix = self.integration(
+            'schema = 1\nbase = "for-upstream/feat/a"\n'
+            'branches = ["for-upstream/feat/kv", "for-upstream/feat/kv-bench"]\n'
+            'lanes = ["vm1-loop"]\n'
+        )
+        code, outputs, out, _ = self.plan(matrix=matrix)
+        self.assertEqual(code, 0)
+        build = json.loads(outputs["integration"])
+        self.assertEqual(
+            build,
+            {
+                "slug": "feat-a",
+                "suffix": "-feat-a",
+                "branch": "for-upstream/feat/a",
+                "sha": json.loads(outputs["vm"][0]["meta"])["sha"],
+                "rocm": "10.2.0",
+                "branches": "for-upstream/feat/kv for-upstream/feat/kv-bench",
+                "bundle-artifact": "bench-integration-feat-a",
+            },
+        )
+        built = json.loads(outputs["vm-integration"])["include"]
+        self.assertEqual(
+            [(e["slug"], e["lane"], e["rocm"], e["bundle-artifact"]) for e in built],
+            [("feat-a", "vm1-loop", "10.2.0", "bench-integration-feat-a")],
+        )
+        self.assertIs(built[0]["allow-failure"], True)
+        self.assertEqual(json.loads(built[0]["meta"])["sha"], build["sha"])
+        # No wheel job runs the lane, for either branch.
+        self.assertNotIn("vm1-loop", {e["lane"] for e in outputs["vm"]})
+        expect = {e["slug"]: e["expect"] for e in outputs["collect"]}
+        self.assertIn("vm1-loop=10.2.0", expect["feat-a"])
+        self.assertNotIn("vm1-loop", expect["feat-b"])
+        self.assertIn("1 VM job(s) on the integration build", out)
+
+    def test_an_integration_lane_that_was_not_asked_for_plans_no_build(self) -> None:
+        matrix = self.integration(
+            'schema = 1\nbase = "for-upstream/feat/a"\n'
+            'branches = ["for-upstream/feat/kv"]\nlanes = ["vm1-loop"]\n'
+        )
+        code, outputs, _, _ = self.plan(
+            matrix=matrix, lanes="vm2-net", event="workflow_dispatch"
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(outputs["integration"], "")
+        self.assertEqual(json.loads(outputs["vm-integration"]), {"include": []})
+
+    def test_an_integration_file_that_cannot_be_used_is_refused(self) -> None:
+        good = {
+            "schema": "1",
+            "base": '"for-upstream/feat/a"',
+            "branches": '["for-upstream/feat/kv"]',
+            "lanes": '["vm1-loop"]',
+        }
+        for key, value in (
+            ("schema", "2"),
+            ("base", '"a..b"'),
+            ("base", "7"),
+            ("branches", "[]"),
+            ("branches", '["for-upstream/feat/a"]'),
+            ("branches", '["x", "x"]'),
+            ("branches", '["a b"]'),
+            ("lanes", "[]"),
+            ("lanes", '["vm1-local"]'),
+            ("lanes", '["bench-container"]'),
+            ("lanes", '["vm9-none"]'),
+            ("upstream", '"main"'),
+        ):
+            with self.subTest(key=key, value=value):
+                text = "".join(
+                    f"{name} = {item}\n" for name, item in {**good, key: value}.items()
+                )
+                shutil.rmtree(self.tmp / "matrix", ignore_errors=True)
+                code, _, _, err = self.plan(matrix=self.integration(text))
+                self.assertEqual(code, 2)
+                self.assertIn(ci.INTEGRATION_FILE, err)
 
     def test_workflow_run_with_empty_inputs_plans_every_lane_at_nightly(self) -> None:
         code, outputs, out, _ = self.plan()
@@ -840,8 +932,13 @@ class RealMatrixTest(Scratch):
 
     def test_the_lanes_of_each_tier(self) -> None:
         nightly = json.loads(self.plan("nightly")["collect"])["include"][0]
+        # The fixture's branches are not the base of the integration build, so
+        # its lanes are not theirs.
+        built = ci.read_integration(REAL_MATRIX)
+        assert built is not None
         self.assertEqual(
-            [item.split("=")[0] for item in nightly["expect"].split()], list(ci.LANES)
+            [item.split("=")[0] for item in nightly["expect"].split()],
+            [name for name in ci.LANES if name not in built.lanes],
         )
         pr = json.loads(self.plan("pr")["collect"])["include"][0]
         self.assertEqual(
@@ -850,6 +947,29 @@ class RealMatrixTest(Scratch):
         )
         weekly = json.loads(self.plan("weekly")["collect"])["include"][0]
         self.assertEqual(weekly["expect"], nightly["expect"])
+
+    def test_the_integration_build_is_for_the_wheels_branch(self) -> None:
+        built = ci.read_integration(REAL_MATRIX)
+        assert built is not None
+        wheels = (REPO / ".github" / "amd-wheels-branch.txt").read_text(
+            encoding="utf-8"
+        )
+        named = [line for line in wheels.splitlines() if line and line[0] != "#"]
+        self.assertEqual([built.base], named)
+        self.assertEqual(built.lanes, ("vm1-pcie-kv",))
+        matrix = lib.load_matrix(REAL_MATRIX)
+        for name in built.lanes:
+            self.assertEqual(matrix.lanes[name].status, "active")
+        # The lanes' workflow takes each of them, and the bench workflow
+        # hands it the build.
+        vm = (REPO / ".github/workflows/amd-bench-vm.yml").read_text(encoding="utf-8")
+        bench = (REPO / ".github/workflows/amd-nightly-bench.yml").read_text(
+            encoding="utf-8"
+        )
+        for name in ci.LANES[1:]:
+            self.assertIn(f"|{name}", vm.replace("vm1-local|", "|vm1-local|"))
+        self.assertIn("bundle-artifact: ${{ matrix.bundle-artifact }}", bench)
+        self.assertIn("name: ${{ inputs.bundle-artifact }}", vm)
 
     def test_every_lane_has_a_job_and_every_job_a_lane(self) -> None:
         matrix = lib.load_matrix(REAL_MATRIX)
@@ -915,6 +1035,7 @@ class RealMatrixTest(Scratch):
             "vm1-loop": {"gpu", "rdma"},
             "vm1-fabric": {"gpu", "blkdev"},
             "vm1-pcie": {"gpu", "blkdev"},
+            "vm1-pcie-kv": {"gpu"},
         }
         for lane, needs in withheld.items():
             out = self.tmp / f"{lane}.json"
@@ -1007,6 +1128,38 @@ class StackRenderTest(Scratch):
         matrix = lib.load_matrix(REAL_MATRIX)
         record = run.first_run_record(meta, matrix, matrix.lanes["vm2-net"], "nightly")
         self.assertEqual(lib.validate_record(record, lib.load_schema()), [])
+
+    def test_a_lane_of_the_integration_build_says_what_it_ran(self) -> None:
+        features = "for-upstream/feat/kv,for-upstream/feat/kv-bench"
+        done = self.render(
+            "vm1-pcie-kv",
+            {
+                "env-set": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n1"],
+                "meta-set": [
+                    "nixlbench_sha256=" + "d" * 64,
+                    "baseline_sha=" + "b" * 40,
+                    "merge_tree=" + "e" * 40,
+                ],
+                "meta-set-list": [f"features={features}"],
+            },
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        env = run.load_env(self.tmp / "amd-bench" / "env.json")
+        self.assertEqual(env.vars["kv_dev"], "/dev/ng1n1")
+        meta = self.read_json(self.tmp / "amd-bench" / "run-meta.json")
+        self.assertEqual(meta["features"], features.split(","))
+        self.assertEqual(meta["nixlbench_sha256"], "d" * 64)
+        self.assertEqual(
+            (meta["baseline_sha"], meta["merge_tree"]), ("b" * 40, "e" * 40)
+        )
+        # The night's commit stays the one the records are published under.
+        self.assertEqual(meta["sha"], BASE_META["sha"])
+        matrix = lib.load_matrix(REAL_MATRIX)
+        record = run.first_run_record(
+            meta, matrix, matrix.lanes["vm1-pcie-kv"], "nightly"
+        )
+        self.assertEqual(lib.validate_record(record, lib.load_schema()), [])
+        self.assertEqual(record["features"], features.split(","))
 
     def test_the_container_lane_and_a_missing_job_value(self) -> None:
         done = self.render(

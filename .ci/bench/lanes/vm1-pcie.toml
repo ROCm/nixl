@@ -12,9 +12,9 @@ aa_case = "vm1-pcie/posix/AIO/buffered/WRITE/N"
 description = "One rocjitsu guest and an SPDK vfio-user NVMe controller: storage on local PCIe"
 
 # The controller has two block namespaces: a file system on the first and
-# the second raw. The Key Value cases stay blocked and need a boot of their
-# own once they run: the SPDK image cannot serve a Key Value namespace beside
-# block ones to Linux. See fleet-overlay-bench-pcie.xml.
+# the second raw. The Key Value cases are the lane vm1-pcie-kv, which boots
+# on its own: the SPDK image cannot serve a Key Value namespace beside block
+# ones to Linux. See fleet-overlay-bench-pcie.xml.
 
 [defaults]
 tier = "nightly"
@@ -149,44 +149,6 @@ needs = ["blkdev"]
 flags = { device_list = "11:K:{gusli_blkdev}", start_batch_size = 1, max_batch_size = 1 }
 [case.axes]
 op = ["READ", "WRITE"]
-
-# KV-STD. The NVME_KV backend, the flag that names its device and the data
-# check these profiles ask for all come with the plugin, so the flags here
-# are not yet the whole command line.
-[[case]]
-key = "vm1-pcie/kv/{init_mem}/WRITE/KV-W"
-workload = "kv/{init_mem}/WRITE/KV-W"
-profile = "KV-W"
-backend = "NVME_KV"
-tgt_mem = "KV"
-op = "WRITE"
-status = "blocked"
-blocked_by = ["W13", "W11"]
-[case.axes]
-init_mem = ["DRAM", "VRAM"]
-
-[[case]]
-key = "vm1-pcie/kv/{init_mem}/READ/KV-R-{size}"
-workload = "kv/{init_mem}/READ/KV-R-{size}"
-profile = "KV-R-{size}"
-backend = "NVME_KV"
-tgt_mem = "KV"
-op = "READ"
-status = "blocked"
-blocked_by = ["W13", "W11"]
-[case.axes]
-init_mem = ["DRAM", "VRAM"]
-size = [4096, 16384, 65536, 131072]
-
-[[case]]
-key = "vm1-pcie/kv/DRAM/QUERY/KV-R-4096"
-workload = "kv/DRAM/QUERY/KV-R-4096"
-profile = "KV-R-4096"
-backend = "NVME_KV"
-tgt_mem = "KV"
-op = "QUERY"
-status = "blocked"
-blocked_by = ["W13", "W11"]
 
 [[pair]]
 key = "vm1-pcie/direct-buffered/AIO/WRITE/S"

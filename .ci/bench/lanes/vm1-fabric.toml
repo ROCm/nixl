@@ -201,7 +201,7 @@ backend = "NVME_KV"
 tgt_mem = "KV"
 op = "WRITE"
 status = "blocked"
-blocked_by = ["W13", "W11"]
+blocked_by = ["W16"]
 [case.axes]
 init_mem = ["DRAM", "VRAM"]
 
@@ -213,7 +213,7 @@ backend = "NVME_KV"
 tgt_mem = "KV"
 op = "READ"
 status = "blocked"
-blocked_by = ["W13", "W11"]
+blocked_by = ["W16"]
 [case.axes]
 init_mem = ["DRAM", "VRAM"]
 size = [4096, 16384, 65536, 131072]
@@ -226,7 +226,7 @@ backend = "NVME_KV"
 tgt_mem = "KV"
 op = "QUERY"
 status = "blocked"
-blocked_by = ["W13", "W11"]
+blocked_by = ["W16"]
 
 # Experiments, see "Experiments you can dispatch" in .ci/docs/amd-bench.md.
 # The cases under x-vram are in the weekly tier, which no schedule runs. Each

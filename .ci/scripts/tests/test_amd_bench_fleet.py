@@ -45,7 +45,10 @@ VM_LANES = {
     "vm1-loop": (1, "fleet-overlay-backends.xml"),
     "vm1-fabric": (1, "fleet-overlay-backends.xml"),
     "vm1-pcie": (1, "fleet-overlay-bench-pcie.xml"),
+    "vm1-pcie-kv": (1, "fleet-overlay-nvme-kv.xml"),
 }
+# The lanes whose guest has an NVMe controller that SPDK serves.
+SPDK_LANES = ("vm1-pcie", "vm1-pcie-kv")
 FABRIC_LANES = ("vm1-loop", "vm1-fabric")
 # The overlay each rocjitsu wheel test lays over the common one.
 WHEEL_TESTS = {
@@ -584,7 +587,7 @@ class LaneLayersTest(Scratch):
                 # server's, which one lane alone has.
                 self.assertEqual(set(own.values) & set(ci.PIN_ELEMENTS), set())
                 text = own.data.decode("utf-8")
-                if lane == "vm1-pcie":
+                if lane in SPDK_LANES:
                     text = text.replace(own.values["spdk-image"], "")
                 self.assertNotIn("sha256:", text)
                 self.assertEqual(effective(lane, "vm-nvme-vram"), "false")
@@ -869,7 +872,9 @@ class SpdkOverlayTest(unittest.TestCase):
         text = self.OVERLAY.read_text(encoding="utf-8")
         serial = re.findall(r"<serial>([^<]*)</serial>", text)
         stack = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")
-        self.assertEqual(serial, re.findall(r"(?m)^SPDK_SERIAL=(\S+)$", stack))
+        self.assertEqual(
+            serial, re.findall(r"(?m)^    SPDK_SERIAL=(NIXL-SPDK-PCIE)$", stack)
+        )
         # The overlay's two namespaces, in the order it lists them.
         nsids = re.findall(r"(?m)^SPDK_(?:FS|RAW)_NSID=(\d+)$", stack)
         self.assertEqual(nsids, ["1", "2"])

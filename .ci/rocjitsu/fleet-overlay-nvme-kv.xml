@@ -3,8 +3,9 @@
 SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 
-qemu-tool fleet overlay for .github/workflows/amd-nvme-kv.yml, layered over
-fleet-overlay-common.xml, which names the other images. One guest with an
+qemu-tool fleet overlay for .github/workflows/amd-nvme-kv.yml and the
+vm1-pcie-kv lane of amd-bench-vm.yml, layered over fleet-overlay-common.xml,
+which names the other images. One guest with an
 emulated GPU and an NVMe controller on its PCI bus that SPDK serves over
 vfio-user, with one Key Value namespace.
 -->

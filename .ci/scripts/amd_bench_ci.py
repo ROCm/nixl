@@ -72,8 +72,13 @@ LANES = (
     "vm1-loop",
     "vm1-fabric",
     "vm1-pcie",
+    "vm1-pcie-kv",
 )
 CONTAINER_LANE = "bench-container"
+# What .ci/bench/integration.toml may hold. Its lanes run a nixlbench built
+# by the integration job, not the night's wheel.
+INTEGRATION_FILE = "integration.toml"
+INTEGRATION_ARTIFACT = "bench-integration"
 # A failure of any other lane is reported and does not fail its job.
 HARD_LANES = ("bench-container", "vm1-local")
 # The nightly runs 'nightly'; the others are started by hand.
@@ -108,6 +113,9 @@ INT_RE = re.compile(r"-?[0-9]+")
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 HOST_RE = re.compile(r"[A-Za-z0-9_-]+")
 LANE_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+BRANCHES_RE = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}( [A-Za-z0-9][A-Za-z0-9._/-]{0,99})*"
+)
 EXPECT_RE = re.compile(
     r"[a-z0-9-]+=[0-9.]+(,[0-9.]+)*( [a-z0-9-]+=[0-9.]+(,[0-9.]+)*)*"
 )
@@ -123,6 +131,8 @@ ELEMENT_RES: dict[str, re.Pattern[str]] = {
     "rocm": ROCM_RE,
     "nixl-artifact": ARTIFACT_RE,
     "nixlbench-artifact": ARTIFACT_RE,
+    "bundle-artifact": ARTIFACT_RE,
+    "branches": BRANCHES_RE,
     "expect": EXPECT_RE,
 }
 
@@ -408,6 +418,49 @@ def usable_lanes(matrix: lib.Matrix, wanted: Sequence[str], tier: str) -> list[s
     return kept
 
 
+@dataclass(frozen=True)
+class Integration:
+    """The integration build: what is applied to which branch, for which lanes."""
+
+    base: str
+    branches: tuple[str, ...]
+    lanes: tuple[str, ...]
+
+
+def read_integration(matrix_dir: pathlib.Path) -> Integration | None:
+    """What integration.toml of the matrix asks for; None when it has none."""
+    path = matrix_dir / INTEGRATION_FILE
+    if not path.is_file():
+        return None
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CiError(f"cannot read {path}: {exc}") from exc
+    unknown = sorted(set(data) - {"schema", "base", "branches", "lanes"})
+    if unknown or data.get("schema") != 1:
+        raise CiError(f"{path}: schema must be 1, and it has no key {unknown or ''}")
+    base, branches, lanes = data.get("base"), data.get("branches"), data.get("lanes")
+    names = [base] + (branches if isinstance(branches, list) else [None])
+    if not all(
+        isinstance(name, str) and BRANCH_RE.fullmatch(name) and ".." not in name
+        for name in names
+    ):
+        raise CiError(f"{path}: 'base' and 'branches' must name branches")
+    if not branches or len(set(branches)) != len(branches) or base in branches:
+        raise CiError(f"{path}: 'branches' must name other branches than 'base', once")
+    if (
+        not isinstance(lanes, list)
+        or not lanes
+        or len(set(lanes)) != len(lanes)
+        or any(name not in LANES or name in HARD_LANES for name in lanes)
+    ):
+        raise CiError(
+            f"{path}: 'lanes' must name lanes of the bench workflow that are "
+            "allowed to fail"
+        )
+    return Integration(str(base), tuple(branches), tuple(lanes))
+
+
 def read_summary(
     path: pathlib.Path | None, run_id: int
 ) -> tuple[str | None, str | None]:
@@ -467,8 +520,12 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
     lanes = usable_lanes(matrix, lanes, tier)
     vm_lanes = [name for name in lanes if name != CONTAINER_LANE]
+    integration = read_integration(args.matrix)
+    built_lanes = integration.lanes if integration else ()
     container: list[dict[str, Any]] = []
     vm: list[dict[str, Any]] = []
+    vm_integration: list[dict[str, Any]] = []
+    build: dict[str, Any] | None = None
     collect: list[dict[str, Any]] = []
     branches = select_branches(artifacts, args.manifests, run_id, args.max_branches)
     for branch in branches if lanes else []:
@@ -521,17 +578,33 @@ def cmd_plan(args: argparse.Namespace) -> int:
                 "backend, which is the only one the guest image can run",
             )
         for name in vm_lanes if guest else []:
-            expect.append(f"{name}={guest[0]}")
-            vm.append(
-                checked(
-                    {
-                        **common,
-                        "rocm": guest[0],
-                        "lane": name,
-                        "allow-failure": name not in HARD_LANES,
-                    }
-                )
+            element = {
+                **common,
+                "rocm": guest[0],
+                "lane": name,
+                "allow-failure": name not in HARD_LANES,
+            }
+            if name not in built_lanes:
+                expect.append(f"{name}={guest[0]}")
+                vm.append(checked(element))
+                continue
+            # The lanes of the integration build run for its base alone.
+            if integration is None or branch.branch != integration.base:
+                continue
+            artifact = f"{INTEGRATION_ARTIFACT}{branch.suffix}"
+            build = checked(
+                {
+                    "slug": branch.slug,
+                    "suffix": branch.suffix,
+                    "branch": branch.branch,
+                    "sha": branch.sha,
+                    "rocm": guest[0],
+                    "branches": " ".join(integration.branches),
+                    "bundle-artifact": artifact,
+                }
             )
+            expect.append(f"{name}={guest[0]}")
+            vm_integration.append(checked({**element, "bundle-artifact": artifact}))
         if not expect:
             continue
         collect.append(
@@ -559,6 +632,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         f"count={len(collect)}",
         f"container={compact({'include': container})}",
         f"vm={compact({'include': vm})}",
+        f"integration={compact(build) if build else ''}",
+        f"vm-integration={compact({'include': vm_integration})}",
         f"collect={compact({'include': collect})}",
     ]
     try:
@@ -568,7 +643,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         raise CiError(f"cannot write {args.output}: {exc}") from exc
     say(
         f"tier {tier}; {len(collect)} branch(es), {len(container)} container "
-        f"job(s), {len(vm)} VM job(s)"
+        f"job(s), {len(vm)} VM job(s), {len(vm_integration)} VM job(s) on the "
+        "integration build"
     )
     return 0
 
@@ -687,6 +763,9 @@ def cmd_meta(args: argparse.Namespace) -> int:
         if not INT_RE.fullmatch(value):
             raise CiError(f"--set-int {key}: '{clean(value)}' is not an integer")
         updates.append((key, int(value)))
+    for item in args.set_list:
+        key, value = split_assignment("--set-list", item)
+        updates.append((key, [part for part in value.split(",") if part]))
     meta.update(updates)
     unknown = sorted(str(key) for key in meta if key not in lib.META_KEYS)
     if unknown:
@@ -1128,6 +1207,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     meta.add_argument("--out", type=path, required=True, metavar="FILE")
     meta.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     meta.add_argument("--set-int", action="append", default=[], metavar="KEY=N")
+    meta.add_argument("--set-list", action="append", default=[], metavar="KEY=A,B")
 
     timing = commands.add_parser("vram-timing")
     timing.set_defaults(handler=cmd_vram_timing)

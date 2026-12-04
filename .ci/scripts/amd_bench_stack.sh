@@ -29,20 +29,22 @@
 #   facts          record the runner's and the guests' CPU and what
 #                  peer-to-peer DMA in the guests rests on; never fails
 #   prepare        the lane's own preparation of drives and NICs
-#   install        install the wheels in every guest
+#   install        install the wheels in every guest, or the integration
+#                  build when the job has one
 #   preflight      require 'nixlbench --version' to run in every guest
 #   render         write env.json and run-meta.json and validate them
 #   diagnostics    collect logs and state; never fails
-#   spdk-check     vm1-pcie: check the SPDK server's image and record what it
-#                  serves
+#   spdk-check     the SPDK lanes: check the SPDK server's image and record
+#                  what it serves
 #   fabric-down    vm1-fabric: unmount and disconnect; never fails
 #
 # The steps select the NIC backend as amd-bench-probe.yml does; change them
 # together.
 #
 # From the workflow: LANE, ROCM_VERSION, QEMU_MINIMAL_REF, RUN_META, and for
-# the VM lanes PYTHON_VERSION, UV_VERSION, GUEST_ROCM, BENCH_DIAG, NIXL_WHEEL
-# and NIXLBENCH_WHEEL. From the boot step's outputs: FLEET_XML and VM_COUNT
+# the VM lanes PYTHON_VERSION, UV_VERSION, GUEST_ROCM, BENCH_DIAG, and either
+# NIXL_WHEEL and NIXLBENCH_WHEEL or, for a lane of the integration build,
+# NIXL_BUNDLE: the directory the bundle was downloaded to. From the boot step's outputs: FLEET_XML and VM_COUNT
 # for 'fleet-check', and VM_MANIFEST for 'ssh'.
 #
 # State between steps is kept under $RUNNER_TEMP/amd-bench: 'withhold' (one
@@ -84,12 +86,14 @@ NVMEOF_FS=1:4096:1073741824
 NVMEOF_RAW=2:512:67108864
 NVMEOF_KV_NSID=3
 
-# vm1-pcie: the serial number the lane's overlay gives the controller SPDK
-# serves, and its namespaces: nsid 1 holds the file system and nsid 2 is the
-# raw device.
-SPDK_SERIAL=NIXL-SPDK-PCIE
+# The SPDK lanes: the serial number the lane's overlay gives the controller
+# SPDK serves. vm1-pcie has two block namespaces, nsid 1 for the file system
+# and nsid 2 the raw device; vm1-pcie-kv has one Key Value namespace.
+SPDK_SERIAL=""
 SPDK_FS_NSID=1
 SPDK_RAW_NSID=2
+# Whom the launcher of an integration build runs nixlbench as.
+BUNDLE_AS=user
 
 # The fleet layers of a lane over the rocm-golden.xml of the pinned qemu-tool,
 # lowest first: the images every lane shares, then the lane's shape.
@@ -124,6 +128,16 @@ case "$LANE" in
     OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-bench-pcie.xml)
     GUESTS=(guest)
     ERNIC_BACKEND=mesh
+    SPDK_SERIAL=NIXL-SPDK-PCIE
+    ;;
+  vm1-pcie-kv)
+    OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-nvme-kv.xml)
+    GUESTS=(guest)
+    ERNIC_BACKEND=mesh
+    SPDK_SERIAL=NIXL-SPDK-KV
+    # The kernel lets root alone send NVMe commands of the Key Value command
+    # set through the generic device.
+    BUNDLE_AS=root
     ;;
   *)
     echo "::error::amd_bench_stack.sh has no lane of this name"
@@ -161,6 +175,10 @@ meta_set() {
 
 meta_set_int() {
   printf '%s=%s\n' "$1" "$2" >> "${work}/meta-set-int"
+}
+
+meta_set_list() {
+  printf '%s=%s\n' "$1" "$2" >> "${work}/meta-set-list"
 }
 
 # usage: shown VALUE
@@ -454,7 +472,7 @@ cmd_fleet_check() {
 # overlay does not pin, so its image is held to the lane's own overlay here.
 cmd_spdk_check() {
   local ref qemu c serial served huge
-  [ "$LANE" = vm1-pcie ] || die "the lane ${LANE} has no SPDK server"
+  [ -n "$SPDK_SERIAL" ] || die "the lane ${LANE} has no SPDK server"
   mkdir -p "$BENCH_DIAG"
   overlay_value spdk-image
   ref=$VALUE
@@ -782,6 +800,17 @@ prepare_pcie() {
   raw_device disks-spdk.txt
 }
 
+prepare_pcie_kv() {
+  local node
+  guest_run guest kv-spdk.txt kv-spdk "$SPDK_SERIAL" \
+    || die "the Key Value namespace of the SPDK controller could not be found"
+  node=$(guest_value kv-spdk.txt KV_NODE)
+  [[ "$node" =~ ^/dev/ng[0-9]+n[0-9]+$ ]] \
+    || die "the guest did not name the Key Value namespace's device"
+  env_set vars.kv_dev "$node"
+  echo "the Key Value namespace is ${node}"
+}
+
 prepare_fabric() {
   bring_nic guest "$ERNIC_MAC" "${ERNIC_SUBNET}.11"
   guest_run guest nvmeof.txt nvmeof "$IFACE" "$ERNIC_PEER_IP" "$NVMEOF_NQN" \
@@ -797,12 +826,59 @@ cmd_prepare() {
     vm1-loop) prepare_loop ;;
     vm1-fabric) prepare_fabric ;;
     vm1-pcie) prepare_pcie ;;
+    vm1-pcie-kv) prepare_pcie_kv ;;
     *) die "the lane ${LANE} has no guest to prepare" ;;
   esac
 }
 
+# What the integration job built, in place of the wheels: its tree, what was
+# applied to which base, and the nixlbench that runs go into the run-meta.
+install_bundle() {
+  local guest sha fields base tree features
+  local file="${NIXL_BUNDLE}/integration.json"
+  test -x "${NIXL_BUNDLE}/bin/nixlbench" || test -f "${NIXL_BUNDLE}/bin/nixlbench" \
+    || die "the integration build has no bin/nixlbench"
+  fields=$(python3 -I -c '
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+names = [feature["branch"] for feature in data["features"]]
+sha = re.compile(r"[0-9a-f]{40}")
+name = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+if not (sha.fullmatch(data["base_sha"]) and sha.fullmatch(data["tree"])):
+    sys.exit("base_sha or tree is not a commit or tree id")
+if not names or not all(name.fullmatch(item) for item in names):
+    sys.exit("a feature is not a branch name")
+print(data["base_sha"], data["tree"], ",".join(names))
+' "$file") || die "${file} of the integration build cannot be used"
+  read -r base tree features <<< "$fields"
+  for guest in "${GUESTS[@]}"; do
+    echo "::group::${guest}"
+    ssh -F "$SSH_CONFIG" "$guest" 'rm -rf amd-bench/bundle && mkdir -p amd-bench/bundle'
+    scp -q -r -F "$SSH_CONFIG" "${NIXL_BUNDLE}/bin" "${NIXL_BUNDLE}/lib" "${NIXL_BUNDLE}/deps" \
+      "${NIXL_BUNDLE}/rocm-version" "${guest}:amd-bench/bundle/"
+    guest_run "$guest" "${guest}-install.txt" install-bundle "${GUEST_ROCM:?}" "$BUNDLE_AS"
+    echo "::endgroup::"
+  done
+  sha=$(guest_value "${GUESTS[0]}-install.txt" BUNDLE_SHA256)
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "the guest did not report the nixlbench it installed"
+  meta_set nixlbench_sha256 "$sha"
+  meta_set baseline_sha "$base"
+  meta_set merge_tree "$tree"
+  meta_set_list features "$features"
+  cp "$file" "${BENCH_DIAG}/"
+  echo "the integration build: ${features} applied to ${base}, tree ${tree}"
+}
+
 cmd_install() {
   local guest
+  if [ -n "${NIXL_BUNDLE:-}" ]; then
+    install_bundle
+    return 0
+  fi
   [[ "${PYTHON_VERSION:?}" =~ ^3\.[0-9]+$ ]] || die "python-version must be 3.Y"
   [[ "${UV_VERSION:?}" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "UV_VERSION is not a version"
   for guest in "${GUESTS[@]}"; do
@@ -832,11 +908,13 @@ cmd_render() {
   local line
   local -a env_args=() meta_args=()
   mkdir -p "$work"
-  touch "${work}/env-set" "${work}/withhold" "${work}/meta-set" "${work}/meta-set-int"
+  touch "${work}/env-set" "${work}/withhold" "${work}/meta-set" "${work}/meta-set-int" \
+    "${work}/meta-set-list"
   while IFS= read -r line; do env_args+=(--set "$line"); done < "${work}/env-set"
   while IFS= read -r line; do env_args+=(--withhold "$line"); done < <(sort -u "${work}/withhold")
   while IFS= read -r line; do meta_args+=(--set "$line"); done < "${work}/meta-set"
   while IFS= read -r line; do meta_args+=(--set-int "$line"); done < "${work}/meta-set-int"
+  while IFS= read -r line; do meta_args+=(--set-list "$line"); done < "${work}/meta-set-list"
 
   python3 "${scripts}/amd_bench_ci.py" env --matrix "${GITHUB_WORKSPACE}/.ci/bench" \
     --lane "$LANE" --out "${work}/env.json" "${env_args[@]}"
@@ -920,7 +998,8 @@ cmd_diagnostics() {
   # The last three are what 'render' makes the first two from: a lane that
   # ended before it still leaves its pins and what it found of the guests.
   cp "${work}/env.json" "${work}/run-meta.json" "${work}/withhold" \
-    "${work}/meta-set" "${work}/meta-set-int" "${work}/env-set" "$out/" 2>/dev/null
+    "${work}/meta-set" "${work}/meta-set-int" "${work}/meta-set-list" "${work}/env-set" \
+    "$out/" 2>/dev/null
   runner_state "at the end"
   ls -l "$out"
   return 0

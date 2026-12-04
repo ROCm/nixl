@@ -6,8 +6,9 @@ name: AMD Bench - VM Lane
 # Runs one nixlbench lane of .ci/bench in rocjitsu guests: vm1-local (one
 # guest, two spare NVMe drives), vm2-net (two guests on the emulated NICs'
 # mesh), vm1-loop (one guest, the NIC's loopback backend), vm1-fabric (one
-# guest, the NIC's NVMe-over-Fabrics target) or vm1-pcie (one guest, an NVMe
-# controller SPDK serves on its PCI bus). The runner,
+# guest, the NIC's NVMe-over-Fabrics target), vm1-pcie (one guest, an NVMe
+# controller SPDK serves on its PCI bus) or vm1-pcie-kv (the same with a Key
+# Value namespace). The runner,
 # .ci/scripts/amd_bench_run.py, stays on the hosted runner and reaches the
 # guests over ssh. The records and the diagnostics are uploaded as artifacts;
 # nothing is published. See .ci/docs/amd-bench.md.
@@ -17,6 +18,9 @@ name: AMD Bench - VM Lane
 # from. The guests are booted and taken down by qemu-tool-action; the steps
 # around it are .ci/scripts/amd_bench_stack.sh. amd-bench-probe.yml boots the
 # same way, from the same pins; change them together.
+#
+# A lane given a bundle-artifact runs the nixlbench of the calling run's
+# integration build in place of the wheels: see amd-nightly-bench.yml.
 #
 # With allow-failure the job carries continue-on-error, so a lane that fails
 # does not fail the run that called it.
@@ -36,8 +40,8 @@ name: AMD Bench - VM Lane
 #   - The Docker Hub images under docker.io/sbates130272 that
 #     .ci/rocjitsu/fleet-overlay-common.xml pins by digest: QEMU, the device
 #     servers and the guest disk.
-#   - vm1-pcie only: the SPDK image under docker.io/sbates130272 that
-#     .ci/rocjitsu/fleet-overlay-bench-pcie.xml pins by digest.
+#   - vm1-pcie and vm1-pcie-kv only: the SPDK image under
+#     docker.io/sbates130272 that the lane's overlay pins by digest.
 #   - vm2-net only: docker.io/library/alpine:3.20 and Alpine's package mirror,
 #     from which qemu-tool builds the image that bridges the guests' NICs.
 
@@ -65,9 +69,14 @@ on:
         required: true
         type: string
       lane:
-        description: The lane to run, one of vm1-local, vm2-net, vm1-loop, vm1-fabric and vm1-pcie.
+        description: The lane to run, one of vm1-local, vm2-net, vm1-loop, vm1-fabric, vm1-pcie and vm1-pcie-kv.
         required: true
         type: string
+      bundle-artifact:
+        description: Name of the artifact of the calling run that holds its integration build. Given one, the lane runs that nixlbench and installs no wheel.
+        required: false
+        type: string
+        default: ''
       artifact-suffix:
         description: Appended to the names of the artifacts this workflow uploads, for a run that benches several builds.
         required: false
@@ -132,6 +141,7 @@ jobs:
       ROCM_VERSION: ${{ inputs.rocm-version }}
       PYTHON_VERSION: ${{ inputs.python-version }}
       RUN_META: ${{ inputs.run-meta }}
+      BUNDLE_ARTIFACT: ${{ inputs.bundle-artifact }}
       # Seconds from the start of the job after which no case is started. The
       # rest of the 60 minutes is for the last case, the end probes, the
       # diagnostics, the uploads and the teardown.
@@ -163,9 +173,11 @@ jobs:
           || fail "the runner's python3 is older than 3.11, which amd_bench_run.py needs"
         # A rejected value is never echoed.
         case "$LANE" in
-          vm1-local|vm2-net|vm1-loop|vm1-fabric|vm1-pcie) ;;
-          *) fail "lane must be vm1-local, vm2-net, vm1-loop, vm1-fabric or vm1-pcie" ;;
+          vm1-local|vm2-net|vm1-loop|vm1-fabric|vm1-pcie|vm1-pcie-kv) ;;
+          *) fail "lane must be vm1-local, vm2-net, vm1-loop, vm1-fabric, vm1-pcie or vm1-pcie-kv" ;;
         esac
+        [[ "$BUNDLE_ARTIFACT" =~ ^[A-Za-z0-9._-]*$ ]] \
+          || fail "bundle-artifact may hold letters, digits, dots, underscores and dashes only"
         case "$TIER" in
           pr|nightly|weekly) ;;
           *) fail "tier must be pr, nightly or weekly" ;;
@@ -264,6 +276,7 @@ jobs:
       run: bash .ci/scripts/amd_bench_stack.sh pins
 
     - name: Download the NIXL wheels from run ${{ inputs.run-id }}
+      if: inputs.bundle-artifact == ''
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ inputs.nixl-artifact }}
@@ -272,6 +285,7 @@ jobs:
         github-token: ${{ github.token }}
 
     - name: Download the nixlbench wheel from run ${{ inputs.run-id }}
+      if: inputs.bundle-artifact == ''
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ inputs.nixlbench-artifact }}
@@ -282,6 +296,7 @@ jobs:
     # The nixlbench wheel must be the one the plan read the manifest of: a
     # re-run of the source run may have uploaded another under the same name.
     - name: Check the artifacts have the wheels this job installs
+      if: inputs.bundle-artifact == ''
       run: |
         set -euo pipefail
         shopt -s nullglob
@@ -319,6 +334,39 @@ jobs:
           echo "NIXL_WHEEL=$GITHUB_WORKSPACE/${wheel[0]}"
           echo "NIXLBENCH_WHEEL=$GITHUB_WORKSPACE/${bench[0]}"
         } >> "$GITHUB_ENV"
+
+    # From this run: the integration job of the caller uploaded it.
+    - name: Download the integration build
+      if: inputs.bundle-artifact != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.bundle-artifact }}
+        path: bundle
+
+    # It must be the build for this night's commit and this guest's ROCm.
+    - name: Check the integration build
+      if: inputs.bundle-artifact != ''
+      run: |
+        set -euo pipefail
+        ls -l bundle bundle/bin
+        for f in bin/nixlbench integration.json rocm-version; do
+          if [ ! -f "bundle/$f" ]; then
+            echo "::error::the integration build has no ${f}"
+            exit 1
+          fi
+        done
+        built=$(head -n 1 bundle/rocm-version)
+        if [ "$built" != "$ROCM_VERSION" ]; then
+          echo "::error::the integration build is for another ROCm version than this lane's ${ROCM_VERSION}"
+          exit 1
+        fi
+        want=$(python3 -I -c 'import json, os; print(json.loads(os.environ["RUN_META"]).get("sha") or "")')
+        have=$(python3 -I -c 'import json; print(json.load(open("bundle/integration.json")).get("base_sha") or "")')
+        if [ -z "$want" ] || [ "$have" != "$want" ]; then
+          echo "::error::the integration build was made on another commit than the one this bench run is for"
+          exit 1
+        fi
+        echo "NIXL_BUNDLE=$GITHUB_WORKSPACE/bundle" >> "$GITHUB_ENV"
 
     # The fleet as these overlays leave it starts the NIC server as a node of
     # the TCP mesh; the <devices> block of qemu-tool 3, which can name another
@@ -367,9 +415,9 @@ jobs:
       if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric'
       run: bash .ci/scripts/amd_bench_stack.sh backend-check
 
-    # The fifth image, which only this lane's fleet has.
+    # The fifth image, which only these lanes' fleets have.
     - name: Check the SPDK server
-      if: inputs.lane == 'vm1-pcie'
+      if: inputs.lane == 'vm1-pcie' || inputs.lane == 'vm1-pcie-kv'
       run: bash .ci/scripts/amd_bench_stack.sh spdk-check
 
     # Under the lanes' own aliases, from what the action reports of each
@@ -395,7 +443,7 @@ jobs:
     - name: Prepare the lane's drives and NICs
       run: bash .ci/scripts/amd_bench_stack.sh prepare
 
-    - name: Install the wheels in the guests
+    - name: Install the wheels or the integration build in the guests
       run: bash .ci/scripts/amd_bench_stack.sh install
 
     - name: Check that nixlbench runs in the guests

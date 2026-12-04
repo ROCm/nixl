@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# The bench's integration build: a nixlbench built from the night's wheels
+# branch with the commits of branches that are not on it yet, so that their
+# changes can be benched before they are. The integration job of
+# amd-nightly-bench.yml applies the branches' own commits, the ones upstream's
+# main does not have, to 'base' in its workspace, in the order given here, and
+# builds the result with
+# contrib/Dockerfile.nvme-kv; nothing is pushed. The lanes named here run
+# that nixlbench, and only for the branch 'base'. See .ci/docs/amd-bench.md.
+schema = 1
+
+# The branch whose nightly build is the base: the wheels branch.
+base = "for-upstream/feat/rocm-wheels"
+
+# Applied in this order. A branch built on another names the last one only.
+branches = ["for-upstream/feat/nvme-kv-nixlbench"]
+
+lanes = ["vm1-pcie-kv"]

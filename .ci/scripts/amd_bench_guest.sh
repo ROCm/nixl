@@ -24,6 +24,8 @@
 #                       vm1-pcie: a file system on one namespace of the
 #                       controller with the serial number SERIAL, another as
 #                       the raw device
+#   kv-spdk SERIAL      vm1-pcie-kv: find the Key Value namespace of the
+#                       controller with the serial number SERIAL
 #   blkdev DEV          hand DEV to this account and seed it for GUSLI
 #   blkdev-access DEV   whether DEV is still this account's after it was
 #                       opened for writing and closed
@@ -32,6 +34,10 @@
 #                       its namespaces; a geometry is NSID:LBA-BYTES:BYTES
 #   nvmeof-down NQN     unmount and disconnect, as far as that goes
 #   install PYTHON UV   a venv with the wheels in ~/amd-bench/wheels
+#   install-bundle X.Y user|root
+#                       the integration build in ~/amd-bench/bundle, built for
+#                       ROCm X.Y, behind the launcher the wheel would install;
+#                       with 'root' the launcher runs nixlbench as root
 #   preflight VENV X.Y OUT-DIR
 #                       require 'nixlbench --version' to run, installing the
 #                       libraries the image lacks if it does not
@@ -41,7 +47,8 @@
 #
 # Results go to stdout as KEY=VALUE lines among the log: NIC_IFACE, NIC_IB,
 # RDMA (ok, absent, unusable), IB_MTU, FS_DEV, RAW_DEV, BLKDEV_SEED (ok,
-# failed), BLKDEV_ACCESS (ok, lost), KV_NODE, GPU_VRAM_LIMIT, CPU_VENDOR,
+# failed), BLKDEV_ACCESS (ok, lost), KV_NODE, BUNDLE_SHA256, GPU_VRAM_LIMIT,
+# CPU_VENDOR,
 # CPU_FAMILY, CPU_MODEL, CPU_MODEL_NAME. The job checks each value before it
 # uses it.
 #
@@ -572,6 +579,50 @@ cmd_disks_spdk() {
   seed_and_report "/dev/${blk_of[$raw_nsid]}"
 }
 
+# A Key Value namespace has a generic character device and no block device.
+# With native NVMe multipath the device is the subsystem's, not the
+# controller's. Nothing is written to it here, and it stays root's: the
+# kernel lets no other account send the commands the NVME_KV plugin does.
+cmd_kv_spdk() {
+  local serial=$1 c ctrl node dev="" name
+  local -a ctrls=() nodes=()
+  [[ "$serial" =~ ^[A-Za-z0-9_-]+$ ]] || usage "kv-spdk wants a plain serial number"
+  for c in /sys/class/nvme/nvme*; do
+    [ -r "$c/serial" ] || continue
+    [ "$(attr "$c/serial")" = "$serial" ] || continue
+    ctrls+=("$c")
+  done
+  if [ "${#ctrls[@]}" -ne 1 ]; then
+    echo "::error::${#ctrls[@]} NVMe controllers have the serial number ${serial}; the lane needs exactly one. The guest has: $(cat /sys/class/nvme/nvme*/serial 2>/dev/null | tr -s '[:space:]' ' ')"
+    exit 1
+  fi
+  ctrl=${ctrls[0]##*/}
+  echo "${ctrl}: transport $(cat "${ctrls[0]}/transport"), model $(attr "${ctrls[0]}/model"), serial ${serial}"
+  for node in "/sys/class/nvme/$ctrl"/ng* /sys/class/nvme-subsystem/*/ng*; do
+    [ -e "$node" ] || continue
+    case "$node" in
+      /sys/class/nvme-subsystem/*) [ -e "${node%/*}/$ctrl" ] || continue ;;
+    esac
+    nodes+=("$node")
+  done
+  if [ "${#nodes[@]}" -ne 1 ]; then
+    echo "::error::${ctrl} has ${#nodes[@]} generic namespace devices; the lane needs exactly one, the Key Value namespace"
+    root dmesg | grep -F "nvme ${ctrl}:" | tail -n 10 || true
+    exit 1
+  fi
+  name=${nodes[0]##*/}
+  dev="/dev/${name}"
+  if [ ! -c "$dev" ] || [ -b "/dev/nvme${name#ng}" ]; then
+    echo "::error::${dev} is not the generic device of a namespace without a block device"
+    exit 1
+  fi
+  root dmesg | grep "nvme ${ctrl}: block device" | tail -n 1 || true
+
+  root mkdir -p "${KV_LINK%/*}"
+  root ln -sfn "$dev" "$KV_LINK"
+  out KV_NODE "$dev"
+}
+
 # --- the NVMe-oF target -----------------------------------------------------
 
 # Whether a namespace may be written: it must be behind the fabric controller
@@ -747,6 +798,47 @@ cmd_install() {
     --find-links "$work/wheels" nixl-rocm nixlbench-rocm
   "$uv" pip list --python "$venv/bin/python" | tee "$work/pip-list.txt"
   test -x "$venv/bin/nixlbench"
+}
+
+# The integration build is a directory, not a wheel: bin/nixlbench, lib/ with
+# NIXL and its plugins, and deps/ with what they load besides ROCm. The
+# launcher stands where the wheel's would, so the lane's env template and
+# 'preflight' are the same for both. As root it goes through sudo, which
+# keeps the case's environment (-E) but for the loader's path, so that is
+# given to env.
+cmd_install_bundle() {
+  local xy=$1 as=$2 work="$HOME/amd-bench" bundle launcher built run=exec
+  bundle="$work/bundle"
+  launcher="$work/venv/bin/nixlbench"
+  [[ "$xy" =~ ^[0-9]+\.[0-9]+$ ]] || usage "install-bundle wants the ROCm release as X.Y"
+  case "$as" in
+    user) ;;
+    root) run="exec sudo -n -E" ;;
+    *) usage "install-bundle wants user or root" ;;
+  esac
+  ls -l "$bundle" "$bundle/bin"
+  built=$(head -n 1 "$bundle/rocm-version" 2>/dev/null || true)
+  case "$built" in
+    "$xy".*) ;;
+    *)
+      echo "::error::the integration build is for ROCm '${built:-unknown}', and the guest carries ${xy}"
+      exit 1
+      ;;
+  esac
+  # Artifact upload drops the execute bits.
+  chmod +x "$bundle/bin/nixlbench"
+  test -f "$bundle/lib/plugins/libplugin_POSIX.so"
+  mkdir -p "${launcher%/*}"
+  cat > "$launcher" <<EOF
+#!/bin/sh
+# Written by 'amd_bench_guest.sh install-bundle'.
+libs="${bundle}/lib:${bundle}/lib/plugins:${bundle}/deps:/opt/rocm/core-${xy}/lib\${LD_LIBRARY_PATH:+:\${LD_LIBRARY_PATH}}"
+${run} env LD_LIBRARY_PATH="\$libs" NIXL_PLUGIN_DIR="${bundle}/lib/plugins" "${bundle}/bin/nixlbench" "\$@"
+EOF
+  chmod +x "$launcher"
+  cat "$launcher"
+  find "$bundle/lib/plugins" -name "libplugin_*.so" -printf "%f\n" | sort | tee "$work/pip-list.txt"
+  out BUNDLE_SHA256 "$(sha256sum "$bundle/bin/nixlbench" | cut -d ' ' -f 1)"
 }
 
 # Every symbol bound at start, against the libnixl of the NIXL wheel and the
@@ -975,11 +1067,13 @@ main() {
     pingpong:2) cmd_pingpong "$@" ;;
     disks-local:0) cmd_disks_local ;;
     disks-spdk:3) cmd_disks_spdk "$@" ;;
+    kv-spdk:1) cmd_kv_spdk "$@" ;;
     blkdev:1) cmd_blkdev "$@" ;;
     blkdev-access:1) cmd_blkdev_access "$@" ;;
     nvmeof:7) cmd_nvmeof "$@" ;;
     nvmeof-down:1) cmd_nvmeof_down "$@" ;;
     install:2) cmd_install "$@" ;;
+    install-bundle:2) cmd_install_bundle "$@" ;;
     preflight:3) cmd_preflight "$@" ;;
     facts:0) cmd_facts ;;
     state:0|state:1) cmd_state "$@" ;;

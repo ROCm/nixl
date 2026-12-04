@@ -52,7 +52,7 @@ engine = "hipobj"
 tgt_mem = "OBJ"
 attach = "http-rdma"
 status = "blocked"
-blocked_by = ["W14", "W11"]
+blocked_by = ["W14"]
 needs = ["s3", "rdma"]
 env = { HIPOBJ_REQUIRE_GPU_DIRECT = "1" }
 [case.flags]
@@ -80,7 +80,7 @@ attach = "http-rdma"
 role = "track"
 timeout_s = 360
 status = "blocked"
-blocked_by = ["W14", "W11"]
+blocked_by = ["W14"]
 needs = ["s3", "rdma"]
 env = { HIPOBJ_REQUIRE_GPU_DIRECT = "1" }
 [case.flags]
