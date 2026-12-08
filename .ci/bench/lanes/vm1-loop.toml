@@ -52,11 +52,12 @@ mem = ["DD", "VV"]
 match = { mem = "DD" }
 set = { sentinel = true }
 # E1: after each row the target reads the batch back from the emulated GPU to
-# check it, while the initiator waits. Past 256 KiB blocks that read-back has
-# outlasted nixlbench's default wait of 15 s on most nights. See amd-bench.md.
+# check it, while the initiator waits. Past 256 KiB blocks that read-back
+# outlasts nixlbench's default wait of 15 s, and at 2 MiB blocks it outlasts
+# 120 s, so the sweep ends at 1 MiB. See amd-bench.md.
 [[case.when]]
 match = { mem = "VV" }
-set = { timeout_s = 480, flags = { asio_recv_timeout_s = 120 } }
+set = { timeout_s = 480, flags = { asio_recv_timeout_s = 120, max_block_size = 1048576 } }
 
 # Experiments, see "Experiments you can dispatch" in .ci/docs/amd-bench.md.
 # The cases under x-vram are in the weekly tier, which no schedule runs. Each
