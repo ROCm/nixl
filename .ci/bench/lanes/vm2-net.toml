@@ -49,11 +49,11 @@ mem = ["DD", "VV"]
 match = { mem = "DD" }
 set = { sentinel = true }
 # E1: after each row the target reads the batch back from the emulated GPU to
-# check it, while the initiator waits 15 s at most. Past 256 KiB blocks that
-# read-back has outlasted the wait on most nights. See amd-bench.md.
+# check it, while the initiator waits. Past 256 KiB blocks that read-back has
+# outlasted nixlbench's default wait of 15 s on most nights. See amd-bench.md.
 [[case.when]]
 match = { mem = "VV" }
-set = { flags = { max_block_size = 262144 } }
+set = { timeout_s = 480, flags = { asio_recv_timeout_s = 120 } }
 
 [[case]]
 key = "vm2-net/ucx/rc/{mem}/WRITE/N-r"
@@ -71,11 +71,11 @@ mem = ["DD", "VV"]
 match = { mem = "DD" }
 set = { sentinel = true }
 # E1: after each row the target reads the batch back from the emulated GPU to
-# check it, while the initiator waits 15 s at most. Past 256 KiB blocks that
-# read-back has outlasted the wait on most nights. See amd-bench.md.
+# check it, while the initiator waits. Past 256 KiB blocks that read-back has
+# outlasted nixlbench's default wait of 15 s on most nights. See amd-bench.md.
 [[case.when]]
 match = { mem = "VV" }
-set = { flags = { max_block_size = 262144 } }
+set = { timeout_s = 480, flags = { asio_recv_timeout_s = 120 } }
 
 [[case]]
 key = "vm2-net/ucx/rc/DD/WRITE/B"
@@ -134,8 +134,8 @@ init_mem = "VRAM"
 tgt_mem = "VRAM"
 attach = "net-rdma"
 tier = "weekly"
-timeout_s = 360
-flags = { total_buffer_size = 33554432, max_block_size = 262144 }
+timeout_s = 480
+flags = { total_buffer_size = 33554432, asio_recv_timeout_s = 120 }
 
 # S transfers for about 63 ms here, 80 iterations of 0.8 ms (one is a batch
 # of 4 blocks), in a process that lives 6 s. This warm-up lasts about 13 s,

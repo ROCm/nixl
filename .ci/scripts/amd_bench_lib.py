@@ -114,7 +114,7 @@ _INT_FLAGS = (
     "num_initiator_dev num_target_dev progress_threads num_files "
     "gds_mt_num_threads posix_ios_pool_size posix_kernel_queue_size "
     "obj_crt_min_limit randomize_location_mode_seed "
-    "gusli_max_simultaneous_requests nvme_kv_queue_depth"
+    "gusli_max_simultaneous_requests nvme_kv_queue_depth asio_recv_timeout_s"
 )
 _BOOL_FLAGS = (
     "check_consistency recreate_xfer reregister_mem prepared_xfer enable_pt "

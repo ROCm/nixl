@@ -395,11 +395,12 @@ it. That copy is slow on the emulated GPU: 4 MiB (a batch of four 1 MiB
 blocks) has taken more than 15 seconds on some nights and 8 MiB on most, so
 the VV cases of N and N-r aborted after their 1 MiB to 4 MiB rows in 22 of 28
 runs, the target still copying when the initiator gave up. Those four cases
-(`vm1-local` and `vm2-net` over tcp, `vm1-loop` and `vm2-net` over rc) stop at
-256 KiB blocks for that reason, seven rows. Their DD partners keep the whole
-sweep, and the `vram-dram` ratios are taken over the rows both have. Take
-the limit out when nixlbench's wait can be set and the wheels branch has
-that option.
+(`vm1-local` and `vm2-net` over tcp, `vm1-loop` and `vm2-net` over rc) pass
+`--asio_recv_timeout_s 120` for that reason and get 480 seconds, the most a
+case may have. The option is in nixlbench since upstream PR 2801, so a wheels
+branch has to contain that for these cases to start. From 1 to 8 December
+2026 they stopped at 256 KiB blocks instead, seven rows, and their records
+of those nights hold no larger block.
 
 ### Running it by hand
 
