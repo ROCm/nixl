@@ -197,11 +197,11 @@ mem = ["DD", "VV"]
 match = { mem = "DD" }
 set = { sentinel = true }
 # E1: after each row the target reads the batch back from the emulated GPU to
-# check it, while the initiator waits 15 s at most. Past 256 KiB blocks that
-# read-back has outlasted the wait on most nights. See amd-bench.md.
+# check it, while the initiator waits. Past 256 KiB blocks that read-back has
+# outlasted nixlbench's default wait of 15 s on most nights. See amd-bench.md.
 [[case.when]]
 match = { mem = "VV" }
-set = { flags = { max_block_size = 262144 } }
+set = { timeout_s = 480, flags = { asio_recv_timeout_s = 120 } }
 
 [[pair]]
 key = "vm1-local/vram-dram/tcp/WRITE/N"
