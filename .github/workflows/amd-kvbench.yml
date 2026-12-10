@@ -1,0 +1,520 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: AMD KVBench
+
+# Runs KVBench, the tool in benchmark/kvbench, in a rocjitsu guest against the
+# nixl-rocm and nixlbench-rocm wheels a finished "AMD Nightly" or "ROCm
+# Wheels" run left as artifacts: its unit tests, kvcache, plan, profile (which
+# runs nixlbench), the workload generator, ct-perftest and
+# sequential-ct-perftest. .ci/scripts/amd_kvbench_guest.sh lists the cases.
+# KVBench is that of the commit the wheels were built from; the scripts and
+# the fleet overlays are those of the commit this workflow runs at.
+#
+# It builds no wheel, publishes nothing and is no part of "AMD Nightly". See
+# .ci/docs/amd-ci.md.
+#
+# The guest is the one of the bench's vm1-local lane, and
+# .ci/scripts/amd_bench_stack.sh boots and prepares it as it does for that
+# lane, so its messages carry the lane's name. amd-bench-vm.yml boots the
+# same way, from the same pins; change them together.
+#
+# External dependencies: those amd-bench-vm.yml lists for vm1-local, and
+# besides:
+#   - the guest's Ubuntu archive, for etcd-server;
+#   - PyPI, for the dependencies benchmark/kvbench/pyproject.toml names;
+#   - AMD's PyTorch index, which contrib/wheel_merge_rocm.py of the wheels'
+#     source names: the torch of the wheel's rocm<X>.<Y> extra and its device
+#     package for the guest's GPU.
+
+on:
+  pull_request:
+    branches:
+      - main-amd
+    paths:
+      - .ci/scripts/amd_kvbench_guest.sh
+      - .github/workflows/amd-kvbench.yml
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: Run id of the "AMD Nightly" or "ROCm Wheels" run whose wheels are used. Empty means the latest nightly that still has them.
+        required: false
+        type: string
+        default: ''
+      branch:
+        description: The branch whose wheels are used, of those the run built. Empty means the run's only one, or the wheels branch.
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: amd-kvbench-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The ROCm release in the guest of the pinned qemu-tool; only its backend
+  # can be selected.
+  GUEST_ROCM: '10.2'
+  # The qemu-tool the action installs. It moves together with the
+  # qemu-tool-action pin in the steps and the four image refs of
+  # .ci/rocjitsu/fleet-overlay-common.xml: fleet-check fails the job when they
+  # disagree.
+  QEMU_MINIMAL_REF: 992b812f7391058ff411c2861547de2d57f3d6ba # v3.0.0
+  # The architecture of the guest's emulated GPU, for the device package of
+  # AMD's PyTorch.
+  GUEST_GPU_ARCH: gfx1250
+  UV_VERSION: 0.13.9
+  PYTHONDONTWRITEBYTECODE: 1
+
+jobs:
+
+  plan:
+    name: Find the wheels
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run-id: ${{ steps.run.outputs.run-id }}
+      branch: ${{ steps.plan.outputs.branch }}
+      sha: ${{ steps.plan.outputs.sha }}
+      rocm: ${{ steps.plan.outputs.rocm }}
+      nixl-artifact: ${{ steps.plan.outputs.nixl-artifact }}
+      nixlbench-artifact: ${{ steps.plan.outputs.nixlbench-artifact }}
+      nixlbench-sha256: ${{ steps.plan.outputs.nixlbench-sha256 }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run-id }}
+      BRANCH: ${{ inputs.branch }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+    - name: Check out the CI scripts and the matrix
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      with:
+        persist-credentials: false
+        sparse-checkout: |
+          .ci/scripts
+          .ci/bench
+          .github
+
+    # The wheels of the run are executed, so only a finished run of this
+    # repository's own nightly or wheel workflow is accepted, never one of a
+    # fork. With no run id it is the latest nightly of the default branch
+    # that has a nixlbench wheel whose artifact has not expired.
+    - name: Find the source run
+      id: run
+      run: |
+        set -euo pipefail
+        fail() {
+          echo "::error::$1"
+          exit 1
+        }
+        dir="$RUNNER_TEMP/amd-bench"
+        mkdir -p "$dir"
+        if [ -n "$RUN_ID" ]; then
+          [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]] || fail "the run id must be a number"
+        else
+          [[ "$DEFAULT_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "the default branch has no usable name"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/amd-nightly.yml/runs?branch=${DEFAULT_BRANCH}&status=completed&per_page=20" \
+            --jq '.workflow_runs[].id' > "$dir/candidates.txt"
+          while read -r id; do
+            [[ "$id" =~ ^[0-9]{1,20}$ ]] || continue
+            names=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/artifacts?per_page=100" \
+              --jq '.artifacts[] | select(.expired | not) | .name') || continue
+            if grep -q '^nixlbench-rocm-wheel' <<< "$names"; then
+              RUN_ID=$id
+              break
+            fi
+            echo "run ${id} has no nixlbench wheel left"
+          done < "$dir/candidates.txt"
+          [ -n "$RUN_ID" ] \
+            || fail "none of the last 20 finished \"AMD Nightly\" runs on ${DEFAULT_BRANCH} has a nixlbench wheel; start this workflow by hand with a run id"
+          echo "using the wheels of the \"AMD Nightly\" run ${RUN_ID}"
+        fi
+        gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" > "$dir/run.json"
+        if ! jq -e --arg repo "$GITHUB_REPOSITORY" '
+              (.path | split("@")[0]) as $path
+              | ($path == ".github/workflows/amd-nightly.yml"
+                 or $path == ".github/workflows/rocm-wheels.yml")
+              and .status == "completed"
+              and .head_repository.full_name == $repo' "$dir/run.json" >/dev/null; then
+          jq '{path, status, event, head_branch, head_repository: .head_repository.full_name}' "$dir/run.json"
+          fail "run ${RUN_ID} is not a completed \"AMD Nightly\" or \"ROCm Wheels\" run of ${GITHUB_REPOSITORY}"
+        fi
+        echo "run-id=${RUN_ID}" >> "$GITHUB_OUTPUT"
+
+    # One JSON object per line, which is what amd_bench_ci.py reads.
+    - name: List the run's artifacts
+      env:
+        RUN_ID: ${{ steps.run.outputs.run-id }}
+      run: |
+        set -euo pipefail
+        gh api --paginate \
+          "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts?per_page=100" \
+          --jq '.artifacts[] | {id, name, expired, created_at} | @json' \
+          > "$RUNNER_TEMP/amd-bench/artifacts.jsonl"
+        wc -l "$RUNNER_TEMP/amd-bench/artifacts.jsonl"
+
+    # A run that built no nixlbench wheel has none; the next step says so.
+    - name: Download the nixlbench manifests
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: nixlbench-rocm-wheel*
+        path: ${{ runner.temp }}/amd-bench/manifests
+        run-id: ${{ steps.run.outputs.run-id }}
+        github-token: ${{ github.token }}
+
+    # The bench's own plan of the vm1-local lane says which branches of the
+    # run have wheels that guest can run, and under which artifact names.
+    # Never with -I: the helper imports amd_bench_lib.py from beside it.
+    - name: Choose the branch
+      id: plan
+      env:
+        RUN_ID: ${{ steps.run.outputs.run-id }}
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/amd-bench"
+        python3 .ci/scripts/amd_bench_ci.py plan --matrix .ci/bench \
+          --run "$dir/run.json" --artifacts "$dir/artifacts.jsonl" \
+          --manifests "$dir/manifests" \
+          --lanes=vm1-local --tier=pr --only= \
+          --guest-rocm "$GUEST_ROCM" --max-branches 12 --output "$dir/plan.txt"
+        sed -n 's/^vm=//p' "$dir/plan.txt" > "$dir/vm.json"
+        wheels_branch=$(python3 -I .ci/scripts/amd_wheels_branch.py .github/amd-wheels-branch.txt)
+        jq -c --arg want "$BRANCH" --arg wheels "$wheels_branch" '
+          .include
+          | if $want != "" then map(select(.branch == $want))
+            elif length == 1 then .
+            else map(select(.branch == $wheels))
+            end' "$dir/vm.json" > "$dir/chosen.json"
+        if [ "$(jq length "$dir/chosen.json")" != 1 ]; then
+          echo "branches of run ${RUN_ID} whose wheels the guest can run:"
+          jq -r '.include[] | "  \(.branch) at \(.sha)"' "$dir/vm.json"
+          echo "::error::run ${RUN_ID} has no nixl-rocm and nixlbench-rocm wheels with a ROCm ${GUEST_ROCM} backend for the branch asked for; the notices above say why a branch was left out"
+          exit 1
+        fi
+        jq -r '.[0]
+          | "branch=\(.branch)",
+            "sha=\(.sha)",
+            "rocm=\(.rocm)",
+            "nixl-artifact=\(.["nixl-artifact"])",
+            "nixlbench-artifact=\(.["nixlbench-artifact"])",
+            "nixlbench-sha256=\((.meta | fromjson).nixlbench_sha256)"' \
+          "$dir/chosen.json" | tee -a "$GITHUB_OUTPUT"
+        jq -r --arg run "$RUN_ID" '.[0]
+          | "KVBench of \(.branch) at \(.sha), with the wheels \(.version) of run \($run)."' \
+          "$dir/chosen.json" >> "$GITHUB_STEP_SUMMARY"
+
+  # The inputs come from the plan's checked outputs, never from this run's own.
+  kvbench:
+    name: KVBench (${{ needs.plan.outputs.branch }}, ROCm ${{ needs.plan.outputs.rocm }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        # Named, so that every step runs under errexit and pipefail; the
+        # runner's default bash has no pipefail.
+        shell: bash
+    env:
+      # The lane whose guest amd_bench_stack.sh boots and prepares.
+      LANE: vm1-local
+      NIXLBENCH_SHA256: ${{ needs.plan.outputs.nixlbench-sha256 }}
+      PYTHON_VERSION: '3.12'
+      # On the file system 'prepare' makes on the guest's first spare NVMe
+      # drive: FS_MOUNT of amd_bench_guest.sh.
+      KVBENCH_STORAGE: /mnt/amd-bench/fs/kvbench
+    steps:
+    - name: Check out code
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      with:
+        persist-credentials: false
+
+    # KVBench has to match the wheels, so it comes from the commit they were
+    # built from and not from this workflow's. contrib has the table of the
+    # PyTorch each ROCm release is given.
+    - name: Check out the wheels' source
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      with:
+        ref: ${{ needs.plan.outputs.sha }}
+        path: nixl-source
+        persist-credentials: false
+        sparse-checkout: |
+          benchmark/kvbench
+          contrib
+
+    # The device must exist; the action makes it usable by this user.
+    - name: Require KVM
+      run: |
+        set -euo pipefail
+        if [ ! -c /dev/kvm ]; then
+          echo "::error::/dev/kvm is not usable on this runner; the guest cannot boot without it"
+          exit 1
+        fi
+
+    - name: Check the wheels' source has KVBench
+      run: |
+        set -euo pipefail
+        for f in benchmark/kvbench/main.py benchmark/kvbench/pyproject.toml contrib/wheel_merge_rocm.py; do
+          if [ ! -f "nixl-source/$f" ]; then
+            echo "::error::the commit the wheels were built from has no ${f}"
+            exit 1
+          fi
+        done
+
+    # Prepares the host as well: /dev/kvm, /var/lib/qemu-tool, oras and the
+    # host packages qemu-tool needs. The boot step repeats qemu-tool-ref and
+    # reuses this install.
+    - name: Install qemu-tool
+      id: tool
+      timeout-minutes: 10
+      uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+      with:
+        operation: install
+        qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
+
+    # The stack's bind mounts and the overlays' paths are under
+    # /var/lib/qemu-tool; the action falls back to a directory under
+    # RUNNER_TEMP when it cannot have that one.
+    - name: Check the host and the qemu-tool pin
+      env:
+        TOOL_SHA: ${{ steps.tool.outputs.qemu-tool-sha }}
+      run: |
+        set -euo pipefail
+        fail() {
+          echo "::error::$1"
+          exit 1
+        }
+        ls -l /dev/kvm || true
+        if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+          fail "/dev/kvm is not readable and writable by $(id -un) after the action prepared the host; the guest cannot boot without it"
+        fi
+        if [ "$TOOL_SHA" != "$QEMU_MINIMAL_REF" ]; then
+          fail "the action installed qemu-tool from the commit '${TOOL_SHA}', not from QEMU_MINIMAL_REF ${QEMU_MINIMAL_REF}"
+        fi
+        if [ ! -d /var/lib/qemu-tool ] || [ ! -w /var/lib/qemu-tool ]; then
+          fail "/var/lib/qemu-tool is not a directory $(id -un) can write, so the action works under RUNNER_TEMP, where the stack directory is not"
+        fi
+        for tool in qemu-tool oras docker; do
+          command -v "$tool" || fail "${tool} is not on PATH after the action prepared the host"
+        done
+        docker compose version || fail "docker has no compose plugin on this runner"
+        df -h / /var/lib/qemu-tool
+
+    # After the last checkout: a checkout empties a workspace that holds no
+    # repository yet.
+    - name: Prepare the results directories
+      run: |
+        set -euo pipefail
+        mkdir -p "$GITHUB_WORKSPACE/kvbench-out" "$GITHUB_WORKSPACE/kvbench-diagnostics" \
+          "$RUNNER_TEMP/amd-bench"
+        {
+          echo "KVBENCH_OUT=$GITHUB_WORKSPACE/kvbench-out"
+          echo "BENCH_DIAG=$GITHUB_WORKSPACE/kvbench-diagnostics"
+        } >> "$GITHUB_ENV"
+
+    - name: Name the stack and its fleet layers
+      id: lane
+      run: bash .ci/scripts/amd_bench_stack.sh layers
+
+    - name: Check the pins and record the runner before the boot
+      run: bash .ci/scripts/amd_bench_stack.sh pins
+
+    - name: Download the NIXL wheels from run ${{ needs.plan.outputs.run-id }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ needs.plan.outputs.nixl-artifact }}
+        path: wheelhouse
+        run-id: ${{ needs.plan.outputs.run-id }}
+        github-token: ${{ github.token }}
+
+    - name: Download the nixlbench wheel from run ${{ needs.plan.outputs.run-id }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ needs.plan.outputs.nixlbench-artifact }}
+        path: wheelhouse
+        run-id: ${{ needs.plan.outputs.run-id }}
+        github-token: ${{ github.token }}
+
+    # The nixlbench wheel must be the one the plan read the manifest of: a
+    # re-run of the source run may have uploaded another under the same name.
+    - name: Check the artifacts have the wheels this job installs
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        fail() {
+          echo "::error::$1"
+          exit 1
+        }
+        ls -l wheelhouse
+        tag="cp${PYTHON_VERSION/./}"
+        backend="rocm${GUEST_ROCM/./_}"
+        has() {
+          python3 -I -c 'import sys, zipfile; sys.exit(0 if sys.argv[2] in zipfile.ZipFile(sys.argv[1]).namelist() else 1)' "$1" "$2"
+        }
+        wheel=(wheelhouse/nixl_rocm-*-"${tag}"-"${tag}"-*.whl)
+        [ "${#wheel[@]}" -eq 1 ] \
+          || fail "expected exactly one nixl_rocm wheel for ${tag} in the artifact, found ${#wheel[@]}"
+        has "${wheel[0]}" "nixl_${backend}/__init__.py" \
+          || fail "${wheel[0]} does not contain the nixl_${backend} backend"
+        bench=(wheelhouse/nixlbench_rocm-*.whl)
+        [ "${#bench[@]}" -eq 1 ] \
+          || fail "expected exactly one nixlbench_rocm wheel in the artifact, found ${#bench[@]}"
+        has "${bench[0]}" "nixlbench_${backend}/__init__.py" \
+          || fail "${bench[0]} does not contain the nixlbench_${backend} backend"
+        have=$(sha256sum "${bench[0]}" | cut -d ' ' -f 1)
+        [ "$have" = "$NIXLBENCH_SHA256" ] \
+          || fail "${bench[0]} has the sha256 ${have}, not the one of its manifest: it is not the wheel this run was planned for"
+        {
+          echo "NIXL_WHEEL=$GITHUB_WORKSPACE/${wheel[0]}"
+          echo "NIXLBENCH_WHEEL=$GITHUB_WORKSPACE/${bench[0]}"
+        } >> "$GITHUB_ENV"
+
+    # Under the lane's layers is the rocm-golden fleet of the pinned
+    # qemu-tool. The GPU is left to its own step, where a failure does not
+    # fail the boot. The other inputs keep the action's defaults: a fresh
+    # guest disk, no metrics stack, a guest sized from the runner, and a
+    # teardown when the job ends whatever happens.
+    - name: Boot the guest
+      id: fleet
+      timeout-minutes: 25
+      uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+      with:
+        qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
+        stack-dir: ${{ steps.lane.outputs.stack-dir }}
+        xml-overlay: ${{ steps.lane.outputs.layers }}
+        gpu: false
+        wait-for: ssh
+        wait-timeout: 900
+
+    - name: Check the fleet that booted
+      env:
+        FLEET_XML: ${{ steps.fleet.outputs.fleet-xml }}
+        VM_COUNT: ${{ steps.fleet.outputs.vm-count }}
+      run: bash .ci/scripts/amd_bench_stack.sh fleet-check
+
+    # The KVBench steps reach the guest with the configuration 'ssh' leaves
+    # under the lane's alias, guest.
+    - name: Write the guest's SSH configuration
+      env:
+        VM_MANIFEST: ${{ steps.fleet.outputs.vm-manifest }}
+      run: |
+        set -euo pipefail
+        bash .ci/scripts/amd_bench_stack.sh ssh
+        echo "SSH_CONFIG=$RUNNER_TEMP/amd-bench/guest-ssh-config" >> "$GITHUB_ENV"
+
+    - name: Check the guest's ROCm version
+      run: bash .ci/scripts/amd_bench_stack.sh rocm
+
+    # A guest without a GPU still runs the cases that need none: the case in
+    # GPU memory is then skipped.
+    - name: Stage the GPU firmware and load amdgpu
+      run: bash .ci/scripts/amd_bench_stack.sh gpu
+
+    - name: Record the CPUs and what peer-to-peer DMA rests on
+      run: bash .ci/scripts/amd_bench_stack.sh facts || true
+
+    - name: Prepare the guest's drives
+      run: bash .ci/scripts/amd_bench_stack.sh prepare
+
+    - name: Install the wheels in the guest
+      run: bash .ci/scripts/amd_bench_stack.sh install
+
+    - name: Check that nixlbench runs in the guest
+      run: bash .ci/scripts/amd_bench_stack.sh preflight
+
+    - name: Copy KVBench to the guest
+      run: |
+        set -euo pipefail
+        ssh -F "$SSH_CONFIG" guest 'rm -rf amd-kvbench && mkdir -p amd-kvbench/source'
+        tar -cC nixl-source benchmark/kvbench contrib/wheel_merge_rocm.py \
+          | ssh -F "$SSH_CONFIG" guest 'tar -xC amd-kvbench/source'
+
+    # A second environment, as a user of KVBench makes it: the wheels, AMD's
+    # PyTorch and what KVBench's pyproject.toml asks for.
+    - name: Install KVBench's dependencies in the guest
+      timeout-minutes: 20
+      run: |
+        set -euo pipefail
+        ssh -F "$SSH_CONFIG" guest bash -s -- install "$PYTHON_VERSION" "$GUEST_ROCM" "$GUEST_GPU_ARCH" \
+          < .ci/scripts/amd_kvbench_guest.sh 2>&1 | tee "$BENCH_DIAG/kvbench-install.log"
+
+    # Exits 1 when a required case failed. A command that hangs is ended after
+    # five minutes, so the cases after it still run and the summary is written.
+    - name: Run KVBench
+      timeout-minutes: 45
+      run: |
+        set -euo pipefail
+        ssh -F "$SSH_CONFIG" guest bash -s -- run "$KVBENCH_STORAGE" \
+          < .ci/scripts/amd_kvbench_guest.sh 2>&1 | tee "$BENCH_DIAG/kvbench-run.log"
+
+    # One row a case, and what each case printed.
+    - name: Collect KVBench's results
+      if: always()
+      run: |
+        out="${KVBENCH_OUT:-$GITHUB_WORKSPACE/kvbench-out}"
+        mkdir -p "$out"
+        if [ -s "${SSH_CONFIG:-}" ]; then
+          ssh -F "$SSH_CONFIG" guest 'tar -cC amd-kvbench/out .' | tar -xC "$out" || true
+        fi
+        if [ -s "$out/summary.md" ]; then
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "KVBench left no summary: the job ended before its cases ran." >> "$GITHUB_STEP_SUMMARY"
+        fi
+        ls -l "$out"
+
+    - name: Collect diagnostics
+      if: always()
+      run: bash .ci/scripts/amd_bench_stack.sh diagnostics || true
+
+    # Before the stack is taken down, so that no teardown can cost them.
+    - name: Upload the results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: kvbench-results
+        path: kvbench-out/
+        if-no-files-found: warn
+        overwrite: true
+
+    # Five minutes: a guest that does not stop holds the teardown for its
+    # 120 s stop grace, and the step must not outlast the time GitHub gives
+    # always() steps after a cancellation or a job timeout. The action's post
+    # step removes whatever a teardown that was cut off leaves behind.
+    - name: Take the stack down
+      id: down
+      if: always() && steps.fleet.outputs.stack-dir != ''
+      continue-on-error: true
+      timeout-minutes: 5
+      uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+      with:
+        operation: down
+
+    # The containers' logs and the guest's kernel log, as the action wrote
+    # them at the teardown.
+    - name: Keep the action's logs
+      if: always() && steps.down.outputs.logs-dir != ''
+      env:
+        LOGS_DIR: ${{ steps.down.outputs.logs-dir }}
+      run: cp -a "$LOGS_DIR" "${BENCH_DIAG:-kvbench-diagnostics}/action-logs" || true
+
+    - name: Upload diagnostics
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: kvbench-diagnostics
+        path: kvbench-diagnostics/
+        if-no-files-found: warn
+        overwrite: true

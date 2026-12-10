@@ -59,6 +59,7 @@ VM_WORKFLOWS = (
     "amd-bench-vm.yml",
     "amd-bench-probe.yml",
     "amd-nvme-kv.yml",
+    "amd-kvbench.yml",
     *WHEEL_TESTS,
 )
 TAGS = {
