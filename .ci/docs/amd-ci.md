@@ -128,12 +128,13 @@ Neither workflow does anything before its file is on `main-amd`.
 The tests run on the branches as they are that night, whether or not the sync
 worked and whether or not the sync pull request has been merged.
 
-Two workflows follow a nightly run that has completed, each from the run's
-artifacts: `AMD Nightly Wheels` publishes the wheels of the wheels branch, and
+Three workflows follow a nightly run that has completed, each from the run's
+artifacts: `AMD Nightly Wheels` publishes the wheels of the wheels branch,
 `AMD Nightly Bench` runs nixlbench on every branch that built a nixlbench
-wheel. The bench publishes nothing itself; `AMD Bench Publish` follows it and
-puts its records on the site. Neither can change the nightly's result or the
-publication of the wheels. They are in
+wheel, and `AMD KVBench` runs [KVBench](#kvbench) on the wheels of one branch.
+The bench publishes nothing itself; `AMD Bench Publish` follows it and
+puts its records on the site. None of them can change the nightly's result or
+the publication of the wheels. The first two are in
 [amd-bench.md](amd-bench.md#the-bench-workflow).
 
 The container test runs for each ROCm version. The rocjitsu VM tests cover the
@@ -245,16 +246,24 @@ pool of 1024 MB for everything it holds in memory.
 `AMD KVBench` ([`amd-kvbench.yml`](../../.github/workflows/amd-kvbench.yml))
 runs KVBench, the tool in `benchmark/kvbench`, against the `nixl-rocm` and
 `nixlbench-rocm` wheels of a finished `AMD Nightly` or `ROCm Wheels` run. It
-is no part of the nightly: it builds no wheel, publishes nothing, and a
-failure in it stops nothing else. It runs on a pull request into `main-amd`
-that changes the workflow or its guest script, and by hand:
+builds no wheel, and a failure in it stops nothing else. It runs:
+
+- after every nightly, on that night's wheels, unless the variable
+  `AMD_NIGHTLY_KVBENCH` is `false`. It then adds its result to
+  [the results site](#reading-the-site), whether its cases passed or not. A
+  night that built no nixlbench wheel is not a failure: the run says so in a
+  notice and its other jobs are skipped;
+- on a pull request into `main-amd` that changes the workflow or its guest
+  script, on the wheels of the latest nightly that still has a nixlbench
+  wheel. It publishes nothing;
+- by hand, and publishes only with `publish=true`:
 
 ```bash
-gh workflow run amd-kvbench.yml [-f run-id=<id of the run>] [-f branch=<branch>]
+gh workflow run amd-kvbench.yml [-f run-id=<id of the run>] [-f branch=<branch>] [-f publish=true]
 ```
 
-Without `run-id` it takes the latest nightly on `main-amd` that still has a
-nixlbench wheel, so the nightly has to build one: see
+Without `run-id` a run by hand takes the latest nightly on `main-amd` that
+still has a nixlbench wheel. Either way the nightly has to build one: see
 [amd-bench.md](amd-bench.md#the-nixlbench-wheel). Without `branch` it takes the run's only
 branch, or [the wheels branch](#the-wheels-branch) when the run built several.
 KVBench itself is that of the commit the wheels were built from; the
@@ -283,7 +292,19 @@ case uses `--verify-buffers`: as KVBench is today that check cannot pass.
 The job's summary has one row a case, and the job fails when a required case
 does. The `kvbench-results` artifact has what each case and each rank printed
 and the JSON KVBench wrote; `kvbench-diagnostics` has what the lane keeps of
-the guest and the stack.
+the guest and the stack; `kvbench-summary` has `kvbench-summary.json`, which
+is what the site is given:
+
+| Field | Holds |
+| --- | --- |
+| `stamp` | The UTC start of the KVBench run, as `YYYYMMDDTHHMMSSZ`. |
+| `run_id`, `run_attempt` | The KVBench run. |
+| `source_run_id` | The nightly or wheel run whose wheels were used. |
+| `branch`, `sha`, `version`, `rocm` | The branch of those wheels, its commit, the wheels' version and the ROCm backend that ran. |
+| `passed`, `reason` | Whether there were cases and every required one passed; if not, why. |
+| `cases` | `name`, `status` (`pass`, `fail` or `skip`), `required`, `seconds` and `description` of each case. |
+
+A run that ended before any case ran has no case and has not passed.
 
 ## Repository settings
 
@@ -295,6 +316,7 @@ the guest and the stack.
 | Variable `AMD_NIGHTLY_ENABLED` | `true` | Every job checks it, so a copy of the workflow in another fork does nothing on its schedule. A run started by hand does not need it. |
 | Variable `AMD_NIXLBENCH_WHEEL` | Unset, or `true` | Unset, the nightly builds no nixlbench wheel and a `ROCm Wheels` run started by hand does. `true` builds it in the nightly as well, which can hold each `build` leg for up to 25 minutes more, and `Results` for 2, before the wheels are published. `false` builds it nowhere. See [amd-bench.md](amd-bench.md#the-nixlbench-wheel). |
 | Variable `AMD_NIGHTLY_BENCH` | Unset | `false` stops `AMD Nightly Bench` from following the nightly; a run started by hand still works. |
+| Variable `AMD_NIGHTLY_KVBENCH` | Unset | `false` stops `AMD KVBench` from following the nightly; a pull request or a run started by hand still works. |
 | Variable `AMD_BENCH_PUBLISH` | Unset | `false` stops `AMD Bench Publish` from following the bench; a run started by hand still works. See [amd-bench.md](amd-bench.md#publishing). |
 | Secret `AMD_SYNC_TOKEN` | See below | The sync job's pushes and its pull request. |
 | Pages | Deploy from a branch, `gh-pages`, `/` | Serves the results site. The nightly creates the branch on its first run; Pages itself has to be switched on once by an administrator. |
@@ -465,6 +487,16 @@ nightly's report job writes the results part, with
   long page that works without a build step, and without JavaScript still
   lists the runs. Until the app below is first published it is `index.html`.
 
+`AMD KVBench` writes the KVBench part with the same script, when it follows a
+nightly:
+
+- `data/kvbench/<stamp>/summary.json` is the `kvbench-summary.json` of one
+  [KVBench](#kvbench) run. `<stamp>` is the UTC start of that run, an hour or
+  so after the night's; `source_run_id` in it is the nightly's `run_id`.
+- `data/kvbench/index.json` lists the runs, newest first, each with its
+  branch, version, commit, whether it passed, and the result of each case.
+- The classic page lists the last 30 runs in a table under the nights.
+
 `AMD Results Site` ([`amd-site.yml`](../../.github/workflows/amd-site.yml))
 writes the root page, an app built from [`.ci/site`](../site/README.md):
 
@@ -472,13 +504,17 @@ writes the root page, an app built from [`.ci/site`](../site/README.md):
   night and of the bench runs, and the rest is reached by choosing: a branch
   and a night for its jobs, tests and checks; a metric, a branch and series
   for a trend; a branch and a lane for the bench cases and ratios. A choice is
-  kept in the address, so it can be linked to.
+  kept in the address, so it can be linked to. The summary also has the
+  KVBench runs: how many required cases of the latest one passed, and each
+  case by run. A case that failed and is not required is marked apart from a
+  failure.
 - `site.json` names the commit the app was built from. Its presence is what
   moves the page of `amd_results_site.py` from `index.html` to `classic.html`.
 
-The app holds no data. In the browser it reads `data/nightly/` and
-`data/bench/v1/latest.json` and `manifest.json`, so a new night or bench run
-shows without a rebuild, and the workflow publishes only when `.ci/site`
+The app holds no data. In the browser it reads `data/nightly/`,
+`data/kvbench/index.json` and `data/bench/v1/latest.json` and
+`manifest.json`, so a new night, KVBench run or bench run shows without a
+rebuild, and the workflow publishes only when `.ci/site`
 changes on the default branch.
 
 On a pull request that touches `.ci/site` or `.ci/scripts` the same workflow
@@ -506,18 +542,20 @@ the link appears with the next nightly, which is what renders that page. The
 layout is a contract and is described in
 [amd-bench.md](amd-bench.md#the-layout-on-gh-pages).
 
-Four jobs push to `gh-pages`, never forced: the nightly's report, the wheel
-publisher, the bench publisher and the site publisher. Each stages its own
+Five jobs push to `gh-pages`, never forced: the nightly's report, the wheel
+publisher, the bench publisher, the site publisher and the publish job of
+`AMD KVBench`. Each stages its own
 paths only: the classic page and `data/nightly/`; `wheels/` (with
 `wheels/index.json`, the list of pip indexes the app's overview reads to say
 how to install the wheels); `bench/` with
-`data/bench/v1/`; and `index.html`, `assets/` and `site.json` (the site
+`data/bench/v1/`; `index.html`, `assets/` and `site.json` (the site
 publisher also renders the classic page, so that it is there before the next
-nightly, and removes nothing outside `assets/`). The
+nightly, and removes nothing outside `assets/`); and the classic page and
+`data/kvbench/`. The
 first two share the job group `gh-pages`, which runs one job and lets one
 more wait; the bench publisher has a group of its own, `gh-pages-bench`, so
 that it can never take that waiting place from the wheel publisher, and so
-has the site publisher, `gh-pages-site`; a dry run of the bench publisher
+has the site publisher, `gh-pages-site`, and KVBench, `gh-pages-kvbench`; a dry run of the bench publisher
 writes nowhere and is in no group. The groups only keep jobs from piling
 up. What keeps the branch consistent is the push:
 a writer whose push is refused because another got there first starts again

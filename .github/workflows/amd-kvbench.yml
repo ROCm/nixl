@@ -11,8 +11,12 @@ name: AMD KVBench
 # KVBench is that of the commit the wheels were built from; the scripts and
 # the fleet overlays are those of the commit this workflow runs at.
 #
-# It builds no wheel, publishes nothing and is no part of "AMD Nightly". See
-# .ci/docs/amd-ci.md.
+# It follows every "AMD Nightly" run, on that night's wheels, unless the
+# repository variable AMD_NIGHTLY_KVBENCH is 'false', and then adds its
+# summary to the results site: data/kvbench/ and the classic page on gh-pages.
+# It builds no wheel and cannot change the nightly's result or what the
+# nightly publishes. A run on a pull request publishes nothing, and one
+# started by hand only when asked to. See .ci/docs/amd-ci.md.
 #
 # The guest is the one of the bench's vm1-local lane, and
 # .ci/scripts/amd_bench_stack.sh boots and prepares it as it does for that
@@ -28,6 +32,11 @@ name: AMD KVBench
 #     package for the guest's GPU.
 
 on:
+  workflow_run:
+    workflows:
+      - AMD Nightly
+    types:
+      - completed
   pull_request:
     branches:
       - main-amd
@@ -46,11 +55,16 @@ on:
         required: false
         type: string
         default: ''
+      publish:
+        description: Add this run's summary to the results site, as a run that follows a nightly does.
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
 concurrency:
-  group: amd-kvbench-${{ github.ref }}
+  group: amd-kvbench-${{ github.event.workflow_run.id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -72,6 +86,16 @@ jobs:
 
   plan:
     name: Find the wheels
+    # A nightly run that is not followed (another branch, a pull request, a
+    # fork) is skipped here, as "AMD Nightly Bench" skips it.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (vars.AMD_NIGHTLY_ENABLED == 'true' &&
+       vars.AMD_NIGHTLY_KVBENCH != 'false' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+       (github.event.workflow_run.event == 'schedule' ||
+        github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -79,8 +103,10 @@ jobs:
       actions: read
     outputs:
       run-id: ${{ steps.run.outputs.run-id }}
+      stamp: ${{ steps.run.outputs.stamp }}
       branch: ${{ steps.plan.outputs.branch }}
       sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
       rocm: ${{ steps.plan.outputs.rocm }}
       nixl-artifact: ${{ steps.plan.outputs.nixl-artifact }}
       nixlbench-artifact: ${{ steps.plan.outputs.nixlbench-artifact }}
@@ -91,7 +117,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RUN_ID: ${{ inputs.run-id }}
+      # The nightly this run follows, or the one given by hand.
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
       BRANCH: ${{ inputs.branch }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
@@ -149,6 +176,8 @@ jobs:
           fail "run ${RUN_ID} is not a completed \"AMD Nightly\" or \"ROCm Wheels\" run of ${GITHUB_REPOSITORY}"
         fi
         echo "run-id=${RUN_ID}" >> "$GITHUB_OUTPUT"
+        # What the results site files this run under.
+        echo "stamp=$(date -u +%Y%m%dT%H%M%SZ)" >> "$GITHUB_OUTPUT"
 
     # One JSON object per line, which is what amd_bench_ci.py reads.
     - name: List the run's artifacts
@@ -198,12 +227,19 @@ jobs:
         if [ "$(jq length "$dir/chosen.json")" != 1 ]; then
           echo "branches of run ${RUN_ID} whose wheels the guest can run:"
           jq -r '.include[] | "  \(.branch) at \(.sha)"' "$dir/vm.json"
+          # A night that built no nixlbench wheel is not a failure of this
+          # workflow: with no branch chosen the other jobs are skipped.
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            echo "::notice::the nightly run ${RUN_ID} has no nixl-rocm and nixlbench-rocm wheels with a ROCm ${GUEST_ROCM} backend, so KVBench does not run; the notices above say why a branch was left out"
+            exit 0
+          fi
           echo "::error::run ${RUN_ID} has no nixl-rocm and nixlbench-rocm wheels with a ROCm ${GUEST_ROCM} backend for the branch asked for; the notices above say why a branch was left out"
           exit 1
         fi
         jq -r '.[0]
           | "branch=\(.branch)",
             "sha=\(.sha)",
+            "version=\(.version)",
             "rocm=\(.rocm)",
             "nixl-artifact=\(.["nixl-artifact"])",
             "nixlbench-artifact=\(.["nixlbench-artifact"])",
@@ -217,6 +253,7 @@ jobs:
   kvbench:
     name: KVBench (${{ needs.plan.outputs.branch }}, ROCm ${{ needs.plan.outputs.rocm }})
     needs: plan
+    if: needs.plan.outputs.branch != ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -475,6 +512,34 @@ jobs:
         fi
         ls -l "$out"
 
+    # From cases.tsv, and with no case when the job ended before any ran: the
+    # results site then shows the run as failed.
+    - name: Write the run's summary
+      if: always()
+      env:
+        STAMP: ${{ needs.plan.outputs.stamp }}
+        SOURCE_RUN_ID: ${{ needs.plan.outputs.run-id }}
+        BRANCH: ${{ needs.plan.outputs.branch }}
+        SHA: ${{ needs.plan.outputs.sha }}
+        VERSION: ${{ needs.plan.outputs.version }}
+        ROCM: ${{ needs.plan.outputs.rocm }}
+      run: |
+        python3 -I .ci/scripts/amd_results_site.py kvbench-summary \
+          --cases "${KVBENCH_OUT:-$GITHUB_WORKSPACE/kvbench-out}/cases.tsv" \
+          --out "$GITHUB_WORKSPACE/kvbench-summary.json" \
+          --stamp "$STAMP" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+          --repository "$GITHUB_REPOSITORY" --source-run-id "$SOURCE_RUN_ID" \
+          --branch "$BRANCH" --sha "$SHA" --version "$VERSION" --rocm "$ROCM"
+
+    - name: Upload the run's summary
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: kvbench-summary
+        path: kvbench-summary.json
+        if-no-files-found: warn
+        overwrite: true
+
     - name: Collect diagnostics
       if: always()
       run: bash .ci/scripts/amd_bench_stack.sh diagnostics || true
@@ -518,3 +583,95 @@ jobs:
         path: kvbench-diagnostics/
         if-no-files-found: warn
         overwrite: true
+
+  # Adds the run to the results site, whether its cases passed or not. Only a
+  # run that follows a nightly, or one started by hand that asks for it, gets
+  # here; a pull request never does.
+  publish:
+    name: Publish to the results site
+    needs: [plan, kvbench]
+    if: >-
+      always() && needs.plan.outputs.branch != '' &&
+      (github.event_name == 'workflow_run' ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    # A group of its own, so that this job never takes the waiting place of
+    # another gh-pages writer. What keeps gh-pages consistent is the push
+    # below, which is never forced.
+    concurrency:
+      group: gh-pages-kvbench
+      cancel-in-progress: false
+    steps:
+    - name: Check out the CI scripts
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      with:
+        sparse-checkout: .ci/scripts
+        persist-credentials: false
+
+    - name: Download the run's summary
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: kvbench-summary
+        path: ${{ runner.temp }}/kvbench
+
+    # As the report job of amd-nightly.yml publishes a night: a commit on top
+    # of gh-pages with this job's own paths, tried again from a fresh clone
+    # when another writer got there first.
+    - name: Publish to gh-pages
+      env:
+        PAGES_TOKEN: ${{ github.token }}
+        STAMP: ${{ needs.plan.outputs.stamp }}
+        SITE_URL: https://github.com/${{ github.repository }}.git
+      run: |
+        set -euo pipefail
+        header=$(printf 'x-access-token:%s' "$PAGES_TOKEN" | base64 -w0)
+        echo "::add-mask::${header}"
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="http.${SITE_URL}.extraheader"
+        export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${header}"
+        export GIT_TERMINAL_PROMPT=0
+        export GIT_AUTHOR_NAME="github-actions[bot]"
+        export GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+        export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
+        export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+        tool="${GITHUB_WORKSPACE}/.ci/scripts/amd_results_site.py"
+        summary="${RUNNER_TEMP}/kvbench/kvbench-summary.json"
+
+        if ! git ls-remote --exit-code --heads "$SITE_URL" gh-pages > /dev/null; then
+          echo "::error::there is no gh-pages branch yet; the nightly's report job creates it"
+          exit 1
+        fi
+        attempts=5
+        for attempt in $(seq "$attempts"); do
+          site="${RUNNER_TEMP}/site-${attempt}"
+          git clone -q --depth 1 --branch gh-pages --single-branch "$SITE_URL" "$site"
+          python3 -I "$tool" add-kvbench --site "$site" --summary "$summary"
+          # index.html, or classic.html once the app of .ci/site holds the root.
+          page=$(python3 -I "$tool" render --site "$site")
+          git -C "$site" add "$page" data/kvbench
+          deleted=$(git -C "$site" diff --cached --name-only --diff-filter=D)
+          if [ -n "$deleted" ]; then
+            echo "::error::publishing would delete files from gh-pages; nothing was pushed"
+            echo "$deleted"
+            exit 1
+          fi
+          if git -C "$site" diff --cached --quiet; then
+            echo "gh-pages already holds this run"
+            break
+          fi
+          git -C "$site" commit -q -m "data: add KVBench run ${STAMP}"
+          if git -C "$site" push -q origin HEAD:refs/heads/gh-pages; then
+            break
+          fi
+          if [ "$attempt" -eq "$attempts" ]; then
+            echo "::error::the push to gh-pages was refused on each of ${attempts} attempts; nothing was published"
+            exit 1
+          fi
+          delay=$((5 + RANDOM % 20))
+          echo "::warning::gh-pages refused the push (attempt ${attempt} of ${attempts}); trying again in ${delay}s"
+          sleep "$delay"
+        done
+        echo "KVBench run ${STAMP} is at data/kvbench/${STAMP}/summary.json on the results site." >> "$GITHUB_STEP_SUMMARY"

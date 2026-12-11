@@ -5,6 +5,8 @@
 
     amd_results_site.py add --site DIR --summary nightly-summary.json
     amd_results_site.py render --site DIR
+    amd_results_site.py kvbench-summary --cases cases.tsv --out FILE ...
+    amd_results_site.py add-kvbench --site DIR --summary kvbench-summary.json
 
 'add' copies the summary to DIR/data/nightly/<stamp>/summary.json and rebuilds
 DIR/data/nightly/index.json from the stamp directories on disk, newest first.
@@ -20,6 +22,15 @@ The summary is {"schema": 1, "run_id", "stamp": "YYYYMMDDTHHMMSSZ",
 "reason", "wheels_artifact", "results": <results.json of that branch>}]}.
 "branches" may also be an object keyed by branch name, and the results.json
 fields may sit in the branch entry itself instead of under "results".
+
+'kvbench-summary' turns the cases.tsv that amd_kvbench_guest.sh leaves into the
+summary of one "AMD KVBench" run: {"schema": 1, "stamp", "run_id",
+"run_attempt", "repository", "source_run_id", "branch", "sha", "version",
+"rocm", "passed", "reason", "cases": [{"name", "status": pass, fail or skip,
+"required", "seconds", "description"}]}. A run passes when it has cases and
+every required one passed. 'add-kvbench' copies such a summary to
+DIR/data/kvbench/<stamp>/summary.json and rebuilds DIR/data/kvbench/index.json,
+as 'add' does for a night; 'render' lists the runs under the nights.
 
 Standard library only.
 """
@@ -39,6 +50,10 @@ from typing import Any, Optional
 
 STAMP_RE = re.compile(r"\d{8}T\d{6}Z")
 NIGHTLY = pathlib.PurePath("data", "nightly")
+KVBENCH = pathlib.PurePath("data", "kvbench")
+KVBENCH_STATUSES = ("pass", "fail", "skip")
+# The runs of KVBench the page lists.
+KVBENCH_ROWS = 30
 # Written by the "AMD Results Site" workflow next to the app it publishes. With
 # it there the app owns index.html, and this page moves aside to classic.html.
 APP_MARKER = "site.json"
@@ -168,6 +183,125 @@ def add(site: pathlib.Path, summary_path: pathlib.Path) -> str:
     return stamp
 
 
+def kvbench_cases(path: pathlib.Path) -> list[dict[str, Any]]:
+    """The cases of cases.tsv: NAME, STATUS, SECONDS, DESCRIPTION and NEED.
+
+    A file that is missing or empty has no case: the job ended before any ran.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        raise SiteError(f"cannot read {path}: {exc}") from exc
+    cases = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        fields = line.split("\t")
+        if len(fields) != 5:
+            raise SiteError(f"{path}:{number} has {len(fields)} fields, not 5")
+        name, status, seconds, description, need = fields
+        if status not in KVBENCH_STATUSES or need not in ("required", "optional"):
+            raise SiteError(f"{path}:{number} has the result '{status}' '{need}'")
+        try:
+            taken: Optional[float] = float(seconds)
+        except ValueError:
+            taken = None
+        cases.append(
+            {
+                "name": name,
+                "status": status,
+                "required": need == "required",
+                "seconds": taken,
+                "description": description,
+            }
+        )
+    return cases
+
+
+def kvbench_summary(
+    cases: list[dict[str, Any]], meta: dict[str, Any]
+) -> dict[str, Any]:
+    failed = [c["name"] for c in cases if c["required"] and c["status"] != "pass"]
+    if not cases:
+        reason: Optional[str] = "no case ran"
+    elif failed:
+        reason = "did not pass: " + ", ".join(failed)
+    else:
+        reason = None
+    return {
+        "schema": 1,
+        **meta,
+        "passed": reason is None,
+        "reason": reason,
+        "cases": cases,
+    }
+
+
+def load_kvbench(path: pathlib.Path) -> dict[str, Any]:
+    summary = load_summary(path)
+    cases = summary.get("cases")
+    if not isinstance(cases, list) or not all(
+        isinstance(case, dict)
+        and isinstance(case.get("name"), str)
+        and case.get("status") in KVBENCH_STATUSES
+        for case in cases
+    ):
+        raise SiteError(f"{path} has no list of 'cases' with a name and a status each")
+    return summary
+
+
+def scan_kvbench(site: pathlib.Path) -> list[dict[str, Any]]:
+    """Every KVBench run on disk, newest first, with the result of each case."""
+    runs = []
+    directory = site / KVBENCH
+    stamps = (
+        sorted(
+            (entry.name for entry in directory.iterdir() if entry.is_dir()),
+            reverse=True,
+        )
+        if directory.is_dir()
+        else []
+    )
+    for stamp in stamps:
+        path = directory / stamp / "summary.json"
+        if not STAMP_RE.fullmatch(stamp) or not path.is_file():
+            continue
+        try:
+            summary = load_kvbench(path)
+        except SiteError as exc:
+            warn(f"{exc}; left out of the index")
+            continue
+        run = {
+            key: summary.get(key)
+            for key in ("run_id", "source_run_id", "branch", "sha", "version", "rocm")
+        }
+        run["stamp"] = stamp
+        run["passed"] = summary.get("passed") is True
+        run["cases"] = [
+            {
+                "name": case["name"],
+                "status": case["status"],
+                "required": case.get("required") is not False,
+                "seconds": case.get("seconds"),
+            }
+            for case in summary["cases"]
+        ]
+        runs.append(run)
+    return runs
+
+
+def add_kvbench(site: pathlib.Path, summary_path: pathlib.Path) -> str:
+    stamp = load_kvbench(summary_path)["stamp"]
+    target = site / KVBENCH / stamp
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(summary_path, target / "summary.json")
+    index = {"schema": 1, "runs": scan_kvbench(site)}
+    write_text(site / KVBENCH / "index.json", json.dumps(index, indent=1) + "\n")
+    return stamp
+
+
 def stamp_text(stamp: str) -> str:
     return time.strftime("%Y-%m-%d %H:%M UTC", time.strptime(stamp, "%Y%m%dT%H%M%SZ"))
 
@@ -204,6 +338,34 @@ def run_rows(runs: list[dict[str, Any]]) -> str:
     return "\n".join(rows)
 
 
+def kvbench_section(runs: list[dict[str, Any]]) -> str:
+    """The KVBench runs as a table, or nothing before the first one."""
+    if not runs:
+        return ""
+    rows = []
+    for run in runs[:KVBENCH_ROWS]:
+        stamp = run["stamp"]
+        cases = []
+        for case in run["cases"]:
+            word = case["status"]
+            if word == "fail" and not case["required"]:
+                word = "fail (allowed)"
+            cases.append(f"{html.escape(case['name'])}: {word}")
+        branch = [f"<b>{html.escape(str(run.get('branch') or '?'))}</b>"]
+        if run.get("version"):
+            branch.append(html.escape(str(run["version"])))
+        if run.get("sha"):
+            branch.append(f"<code>{html.escape(str(run['sha'])[:10])}</code>")
+        cells = [
+            f'<a href="data/kvbench/{stamp}/summary.json">{stamp_text(stamp)}</a>',
+            " ".join(branch),
+            "passed" if run["passed"] else "FAILED",
+            "<br>".join(cases) or "no case ran",
+        ]
+        rows.append("<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
+    return KVBENCH_SECTION.replace("@@ROWS@@", "\n".join(rows))
+
+
 def page_name(site: pathlib.Path) -> str:
     """Where the page goes: the root, until the app of .ci/site holds it."""
     return "classic.html" if (site / APP_MARKER).is_file() else "index.html"
@@ -212,7 +374,13 @@ def page_name(site: pathlib.Path) -> str:
 def render(site: pathlib.Path) -> str:
     site.mkdir(parents=True, exist_ok=True)
     bench = BENCH_LINK if (site / "bench" / "index.html").is_file() else ""
-    page = PAGE.replace("@@BENCH@@", bench).replace("@@RUNS@@", run_rows(scan(site)))
+    # One pass, so that nothing a run holds can fill another placeholder.
+    filled = {
+        "@@BENCH@@": bench,
+        "@@RUNS@@": run_rows(scan(site)),
+        "@@KVBENCH@@": kvbench_section(scan_kvbench(site)),
+    }
+    page = re.sub("|".join(filled), lambda found: filled[found.group(0)], PAGE)
     name = page_name(site)
     write_text(site / name, page)
     return name
@@ -226,17 +394,71 @@ def main() -> int:
     adder.add_argument("--summary", required=True, type=pathlib.Path, metavar="FILE")
     renderer = commands.add_parser("render", help="write the page")
     renderer.add_argument("--site", required=True, type=pathlib.Path, metavar="DIR")
+    summariser = commands.add_parser(
+        "kvbench-summary", help="write the summary of one KVBench run"
+    )
+    summariser.add_argument("--cases", required=True, type=pathlib.Path, metavar="FILE")
+    summariser.add_argument("--out", required=True, type=pathlib.Path, metavar="FILE")
+    summariser.add_argument("--stamp", required=True)
+    summariser.add_argument("--run-id", required=True, type=int)
+    summariser.add_argument("--run-attempt", required=True, type=int)
+    summariser.add_argument("--repository", required=True)
+    summariser.add_argument("--source-run-id", required=True, type=int)
+    summariser.add_argument("--branch", required=True)
+    summariser.add_argument("--sha", required=True)
+    summariser.add_argument("--version", default="")
+    summariser.add_argument("--rocm", required=True)
+    kvbench = commands.add_parser("add-kvbench", help="add one KVBench run to the site")
+    kvbench.add_argument("--site", required=True, type=pathlib.Path, metavar="DIR")
+    kvbench.add_argument("--summary", required=True, type=pathlib.Path, metavar="FILE")
     args = parser.parse_args()
     try:
         if args.command == "add":
             stamp = add(args.site, args.summary)
             sys.stdout.write(f"{NIGHTLY / stamp / 'summary.json'}\n")
+        elif args.command == "kvbench-summary":
+            if not STAMP_RE.fullmatch(args.stamp):
+                raise SiteError("--stamp is not of the form YYYYMMDDTHHMMSSZ")
+            meta = {
+                "stamp": args.stamp,
+                "run_id": args.run_id,
+                "run_attempt": args.run_attempt,
+                "repository": args.repository,
+                "source_run_id": args.source_run_id,
+                "branch": args.branch,
+                "sha": args.sha,
+                "version": args.version or None,
+                "rocm": args.rocm,
+            }
+            summary = kvbench_summary(kvbench_cases(args.cases), meta)
+            write_text(args.out, json.dumps(summary, indent=1) + "\n")
+            sys.stdout.write(
+                "passed\n" if summary["passed"] else f"{summary['reason']}\n"
+            )
+        elif args.command == "add-kvbench":
+            stamp = add_kvbench(args.site, args.summary)
+            sys.stdout.write(f"{KVBENCH / stamp / 'summary.json'}\n")
         else:
             sys.stdout.write(f"{render(args.site)}\n")
     except (SiteError, OSError) as exc:
         warn(str(exc))
         return 1
     return 0
+
+
+KVBENCH_SECTION = """
+<h2>KVBench</h2>
+<p class="muted">KVBench, run in a QEMU guest on the wheels of each night. A
+case that is not required can fail without failing the run.</p>
+<table id="kvbench">
+<thead><tr><th>Run</th><th>Branch</th><th>Result</th><th>Cases</th></tr></thead>
+<tbody>
+@@ROWS@@
+</tbody>
+</table>
+<p class="muted">Each run links to its summary.json; the list of runs is
+<a href="data/kvbench/index.json">data/kvbench/index.json</a>.</p>
+"""
 
 
 PAGE = r"""<!DOCTYPE html>
@@ -275,7 +497,7 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .note { border-left: 3px solid var(--skip); padding: .4rem .8rem;
         background: var(--card); margin: .8rem 0; }
 table { border-collapse: collapse; }
-#runs td, #runs th { text-align: left; vertical-align: top;
+#runs td, #runs th, #kvbench td, #kvbench th { text-align: left; vertical-align: top;
   padding: .3rem .9rem .3rem 0; border-bottom: 1px solid var(--rule); }
 .scroll { overflow-x: auto; }
 .grid { font-size: 12px; }
@@ -343,7 +565,7 @@ The list of runs below does not.</p></noscript>
 </table>
 <p class="muted">Each night links to its summary.json; the list of nights is
 <a href="data/nightly/index.json">data/nightly/index.json</a>.</p>
-<div id="tip" role="tooltip"></div>
+@@KVBENCH@@<div id="tip" role="tooltip"></div>
 
 <script>
 "use strict";

@@ -230,3 +230,35 @@ test('without bench data the benchmarks are left out', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Benchmarks' })).toHaveCount(0);
   await expect(tile(page, 'nixlbench cases needing attention')).toHaveCount(0);
 });
+
+test('the overview shows the KVBench runs', async ({ page, request }) => {
+  const index = await published(request, 'data/kvbench/index.json');
+  const latest = index.runs[0];
+  const required = latest.cases.filter((entry) => entry.required !== false);
+  const passing = required.filter((entry) => entry.status === 'pass');
+  const allowed = latest.cases.filter((entry) => entry.required === false && entry.status === 'fail');
+  expect(allowed.length, 'the newest run of the fixture has a failure that is allowed').toBeGreaterThan(0);
+
+  await page.goto('#/overview');
+  await expect(tile(page, 'KVBench cases passing')).toContainText(`${passing.length} of ${required.length}`);
+  // After the branches and the nights: a column per run, a row for the run and one per case.
+  const grid = page.locator('main table').nth(2);
+  const names = new Set(index.runs.flatMap((run) => run.cases.map((entry) => entry.name)));
+  await expect(grid.locator('thead th')).toHaveCount(index.runs.length + 1);
+  await expect(grid.locator('tbody tr')).toHaveCount(names.size + 1);
+  await expect(grid.getByLabel('fail (allowed)')).toHaveCount(allowed.length);
+  const failedRuns = index.runs.filter((run) => !run.passed).length;
+  await expect(grid.locator('tbody tr').first().getByLabel('fail', { exact: true })).toHaveCount(failedRuns);
+  const link = page.getByRole('link', { name: 'summary.json' });
+  expect(await link.getAttribute('href')).toContain(`data/kvbench/${latest.stamp}/summary.json`);
+  expect((await request.get(await link.getAttribute('href'))).ok()).toBe(true);
+});
+
+test('without KVBench data the overview leaves it out', async ({ page }) => {
+  page.allowed(/data\/kvbench\/|Failed to load resource/);
+  await page.route('**/data/kvbench/index.json', (route) => route.fulfill({ status: 404, body: 'not found' }));
+  await page.goto('#/overview');
+  await expect(tile(page, 'Latest night')).toBeVisible();
+  await expect(tile(page, 'KVBench cases passing')).toHaveCount(0);
+  await expect(page.locator('main table')).toHaveCount(2);
+});

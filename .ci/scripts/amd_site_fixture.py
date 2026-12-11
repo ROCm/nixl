@@ -10,6 +10,7 @@ publisher that changes the shape of its data is tested against the app that
 reads it:
 
   data/nightly/, classic.html  amd_results_site.py, from the nights below
+  data/kvbench/                amd_results_site.py, from the KVBench runs below
   data/bench/v1/, bench/       amd_bench_publish.py, from the bench fixture
   wheels/                      amd_wheel_index.py, from wheel files made here
   site.json                    a placeholder for what the site job writes
@@ -18,7 +19,9 @@ The nights are made here, in the shape the report job of amd-nightly.yml gives
 nightly-summary.json. That job assembles the summary inline, so its shape is
 copied, not shared: a change to it belongs here as well. The nights cover a
 branch that passes, one night on which it fails, a branch that cannot build
-ROCm wheels, and a branch that is no longer built.
+ROCm wheels, and a branch that is no longer built. KVBench follows the last
+three nights: a run in which a required case fails, then two that pass with
+the optional case skipped and failed.
 
 Nothing in DIR depends on the clock. Standard library only.
 """
@@ -49,6 +52,9 @@ UNSUPPORTED = "the branch cannot build ROCm wheels yet"
 # The night the wheels branch fails: a transfer check of its rocjitsu test.
 FAILED_NIGHT = 2
 NIGHTS = 5
+# The nights KVBench follows, and the first of them, in which it fails.
+KVBENCH_NIGHTS = (2, 3, 4)
+KVBENCH_FAILED_NIGHT = 2
 ROCM = ["7.14.1", "10.1.0", "10.2.0"]
 
 
@@ -236,6 +242,41 @@ def summary(night: int) -> dict[str, Any]:
     }
 
 
+def kvbench_stamp(night: int) -> str:
+    """KVBench starts when the night has ended."""
+    return f"202611{16 + night:02d}T043000Z"
+
+
+def kvbench_cases(night: int) -> str:
+    """What amd_kvbench_guest.sh leaves in cases.tsv."""
+    unit = "fail" if night == KVBENCH_FAILED_NIGHT else "pass"
+    vram = "fail" if night == NIGHTS - 1 else "skip"
+    rows = [
+        ("etcd", "pass", 1, "An etcd server for the ranks", "required"),
+        ("unit", unit, 0, "KVBench's unit tests", "required"),
+        ("ct-perftest", "pass", 3 + night, "ct-perftest, host memory", "required"),
+        ("ct-perftest-vram", vram, 4, "ct-perftest, GPU memory", "optional"),
+    ]
+    return "".join("\t".join(str(field) for field in row) + "\n" for row in rows)
+
+
+def kvbench(night: int, cases: pathlib.Path) -> dict[str, Any]:
+    """The summary of the KVBench run that follows a night."""
+    results = built(night)
+    meta = {
+        "stamp": kvbench_stamp(night),
+        "run_id": 46_000_000_000 + night,
+        "run_attempt": 1,
+        "repository": REPOSITORY,
+        "source_run_id": 45_000_000_000 + night,
+        "branch": WHEELS_BRANCH,
+        "sha": results["sha"],
+        "version": results["version"],
+        "rocm": ROCM[-1],
+    }
+    return results_site.kvbench_summary(results_site.kvbench_cases(cases), meta)
+
+
 def publish_wheels(site: pathlib.Path, ref: str, slug: str, night: int) -> None:
     """The pip index of a branch, written by amd_wheel_index.py from wheel files."""
     results = built(night)
@@ -292,6 +333,12 @@ def build(site: pathlib.Path) -> None:
             path = pathlib.Path(scratch) / f"{stamp(night)}.json"
             path.write_text(json.dumps(summary(night), indent=1) + "\n")
             results_site.add(site, path)
+        for night in KVBENCH_NIGHTS:
+            cases = pathlib.Path(scratch) / "cases.tsv"
+            cases.write_text(kvbench_cases(night))
+            path = pathlib.Path(scratch) / f"kvbench-{night}.json"
+            path.write_text(json.dumps(kvbench(night, cases), indent=1) + "\n")
+            results_site.add_kvbench(site, path)
     done = subprocess.run(
         [
             sys.executable,

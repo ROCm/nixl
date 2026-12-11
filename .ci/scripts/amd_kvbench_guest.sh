@@ -47,7 +47,10 @@
 # The workloads are small: a guest is sized from a hosted runner, and the
 # emulated GPU copies slowly. Results go to ~/amd-kvbench/out: 'summary.md'
 # with one row a case, 'cases.tsv', what each case printed in NAME.log, each
-# rank's output in NAME-rankN.log, and the JSON KVBench writes.
+# rank's output in NAME-rankN.log, and the JSON KVBench writes. A line of
+# cases.tsv is NAME, pass, fail or skip, SECONDS, DESCRIPTION and required or
+# optional, separated by tabs: amd_results_site.py makes the run's summary
+# for the results site from it.
 
 set -euo pipefail
 
@@ -452,9 +455,9 @@ gpu_usable() {
 
 # --- run --------------------------------------------------------------------
 
-# usage: record NAME STATUS SECONDS DESCRIPTION
+# usage: record NAME pass|fail|skip SECONDS DESCRIPTION required|optional
 record() {
-  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$OUT/cases.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "$OUT/cases.tsv"
 }
 
 # usage: run_case NAME required|optional DESCRIPTION FUNCTION
@@ -477,21 +480,22 @@ run_case() {
     FAILED=1
     echo "::error title=KVBench ${name}::the case failed with exit status ${rc}; see its output above and ${name}.log in the results"
   else
-    status="fail (allowed)"
+    status=fail
     echo "::warning title=KVBench ${name}::the case failed with exit status ${rc}; it is not required"
   fi
   echo "${name}: ${status}"
-  record "$name" "$status" "$(($(date +%s) - start))" "$description"
+  record "$name" "$status" "$(($(date +%s) - start))" "$description" "$need"
 }
 
 summary() {
-  local name status seconds description
+  local name status seconds description need
   {
     echo "### KVBench in the guest"
     echo
     echo "| Case | Result | Seconds | What it runs |"
     echo "| --- | --- | --- | --- |"
-    while IFS=$'\t' read -r name status seconds description; do
+    while IFS=$'\t' read -r name status seconds description need; do
+      if [ "$status" = fail ] && [ "$need" = optional ]; then status="fail (allowed)"; fi
       echo "| \`${name}\` | ${status} | ${seconds} | ${description} |"
     done < "$OUT/cases.tsv"
   } > "$OUT/summary.md"
@@ -525,7 +529,7 @@ cmd_run() {
     run_case ct-perftest-vram optional "$vram" case_ct_perftest_vram
   else
     echo "::warning title=KVBench ct-perftest-vram::the guest has no usable GPU, so the case in GPU memory is skipped"
-    record ct-perftest-vram skip 0 "$vram"
+    record ct-perftest-vram skip 0 "$vram" optional
   fi
 
   summary

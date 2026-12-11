@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Everything is fetched from the site the page is served from: the nightly
-// and bench publishers write the JSON next to this page on gh-pages.
+// Everything is fetched from the site the page is served from: the nightly,
+// bench and KVBench publishers write the JSON next to this page on gh-pages.
 
 export const NIGHTS = 30;
 
@@ -18,11 +18,12 @@ async function json(path, { optional = false, mutable = false } = {}) {
 }
 
 export async function loadSite({ nights = NIGHTS } = {}) {
-  const [index, latest, manifest, wheels] = await Promise.all([
+  const [index, latest, manifest, wheels, kvbench] = await Promise.all([
     json('data/nightly/index.json', { mutable: true }),
     json('data/bench/v1/latest.json', { optional: true, mutable: true }).catch(() => null),
     json('data/bench/v1/manifest.json', { optional: true, mutable: true }).catch(() => null),
     json('wheels/index.json', { optional: true, mutable: true }).catch(() => null),
+    json('data/kvbench/index.json', { optional: true, mutable: true }).catch(() => null),
   ]);
   const stamps = (Array.isArray(index.runs) ? index.runs : [])
     .slice(0, nights)
@@ -36,5 +37,5 @@ export async function loadSite({ nights = NIGHTS } = {}) {
       ),
     ),
   );
-  return { runs, bench: latest ? { latest, manifest } : null, wheels, loadedAt: new Date() };
+  return { runs, bench: latest ? { latest, manifest } : null, wheels, kvbench, loadedAt: new Date() };
 }
