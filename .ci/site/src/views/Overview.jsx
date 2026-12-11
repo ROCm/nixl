@@ -6,6 +6,8 @@ import { ago, stampDate, when } from '../data/format';
 import { branchHistory, branchNames, checkStatus, countBy, jobStatus, latestNight, nightDetail, nightStatus, overall } from '../data/nightly';
 import { attentionTotal, benchBranches } from '../data/bench';
 import { installTarget } from '../data/wheels';
+import { kvbenchRows, kvbenchRuns, latestKvbench } from '../data/kvbench';
+import { siteUrl } from '../data/load';
 import InstallWheels from '../components/InstallWheels';
 import StatusGrid, { Legend } from '../components/StatusGrid';
 import { Commit, Empty, Mono, ScrollTable, Section, StatTile, StatusMark, Tiles } from '../components/shared';
@@ -28,6 +30,8 @@ export default function Overview({ site, go }) {
   const attention = bench ? attentionTotal(bench.latest) : null;
   const benchRuns = bench ? benchBranches(bench.latest) : [];
   const install = installTarget(site.wheels, runs);
+  const kvRuns = kvbenchRuns(site.kvbench);
+  const kv = latestKvbench(kvRuns);
 
   return (
     <Stack sx={{ gap: 2 }}>
@@ -57,6 +61,20 @@ export default function Overview({ site, go }) {
             value={attention}
             sub={`across ${benchRuns.length} benchmarked ${benchRuns.length === 1 ? 'branch' : 'branches'}`}
             onClick={() => go('bench')}
+          />
+        )}
+        {kv && (
+          <StatTile
+            label="KVBench cases passing"
+            tone={kv.passed ? 'pass' : 'fail'}
+            value={`${kv.passing} of ${kv.required}`}
+            sub={
+              kv.failing.length
+                ? `failed: ${kv.failing.join(', ')}`
+                : kv.required
+                  ? [kv.allowed.length ? `${kv.allowed.length} more failed and is not required` : 'every required case', when(kv.stamp)].join(' · ')
+                  : 'no case ran'
+            }
           />
         )}
         <StatTile
@@ -141,6 +159,32 @@ export default function Overview({ site, go }) {
           Select a branch or a night to open it.
         </Typography>
       </Section>
+
+      {kv && (
+        <Section title={`KVBench, last ${kvRuns.length} ${kvRuns.length === 1 ? 'run' : 'runs'}`}>
+          <Legend statuses={['pass', 'fail', 'allowed', 'skip', 'none']} />
+          <StatusGrid stamps={kvRuns.map((run) => run.stamp)} rows={kvbenchRows(kvRuns)} />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            KVBench in a QEMU guest on each night&apos;s wheels. Latest: {kv.branch}
+            {kv.version && (
+              <>
+                {' '}
+                <Mono>{kv.version}</Mono>
+              </>
+            )}
+            , ROCm {kv.rocm}, {when(kv.stamp)}.{' '}
+            <Link href={siteUrl(`data/kvbench/${kv.stamp}/summary.json`)}>summary.json</Link>
+            {latest.repository && kv.runId && (
+              <>
+                {' · '}
+                <Link href={`https://github.com/${latest.repository}/actions/runs/${kv.runId}`} target="_blank" rel="noreferrer">
+                  the run
+                </Link>
+              </>
+            )}
+          </Typography>
+        </Section>
+      )}
     </Stack>
   );
 }

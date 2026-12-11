@@ -6,6 +6,7 @@ import { bytes, day, seconds, stampDate, when } from './format';
 import { branchHistory, branchNames, branchesOf, gridRows, latestNight, nightStatus, overall, testKey, trendSeries } from './nightly';
 import { attentionTotal, benchBranches, laneRows, ratioRows, runHref, statusOrder } from './bench';
 import { installCommand, installTarget, projectOf, pythonVersion } from './wheels';
+import { caseStatus, kvbenchRows, kvbenchRuns, latestKvbench } from './kvbench';
 import { assignSlots, formatHash, parseHash } from '../state';
 
 const check = (name, status, extra = {}) => ({ name, status, detail: '', duration_s: 1, bytes: null, path: null, ...extra });
@@ -246,5 +247,68 @@ describe('the wheels to install', () => {
     expect(installCommand('https://x.test/i/', 'rocm-nixl')).toMatch(/ rocm-nixl$/);
     expect(pythonVersion('cp312')).toBe('3.12');
     expect(pythonVersion('3.12')).toBe('3.12');
+  });
+});
+
+describe('kvbench', () => {
+  const entry = (name, status, required = true, taken = 2) => ({ name, status, required, seconds: taken });
+  const index = {
+    schema: 1,
+    runs: [
+      {
+        stamp: '20261212T040000Z',
+        run_id: 9,
+        source_run_id: 8,
+        branch: 'feat/wheels',
+        sha: 'b'.repeat(40),
+        version: '1.0.dev2',
+        rocm: '10.2.0',
+        passed: true,
+        cases: [entry('unit', 'pass'), entry('plan', 'pass', true, 75), entry('vram', 'fail', false)],
+      },
+      { stamp: '20261211T040000Z', branch: 'feat/wheels', passed: false, cases: [entry('gone', 'pass'), entry('unit', 'fail'), entry('vram', 'skip', false)] },
+      null,
+    ],
+  };
+
+  it('tells a failure that is allowed from one that is not', () => {
+    expect(caseStatus(entry('a', 'pass'))).toBe('pass');
+    expect(caseStatus(entry('a', 'fail'))).toBe('fail');
+    expect(caseStatus(entry('a', 'fail', false))).toBe('allowed');
+    expect(caseStatus({ name: 'a', status: 'fail' })).toBe('fail');
+    expect(caseStatus(entry('a', 'skip', false))).toBe('skip');
+    expect(caseStatus(undefined)).toBe('none');
+    expect(caseStatus(entry('a', 'odd'))).toBe('none');
+  });
+
+  it('holds the runs oldest first and survives a site without them', () => {
+    expect(kvbenchRuns(null)).toEqual([]);
+    expect(kvbenchRuns({ runs: 'no' })).toEqual([]);
+    expect(latestKvbench([])).toBeNull();
+    const runs = kvbenchRuns(index);
+    expect(runs.map((run) => run.stamp)).toEqual(['20261211T040000Z', '20261212T040000Z']);
+    expect(runs[0]).toMatchObject({ runId: null, version: '', passed: false });
+    expect(kvbenchRuns(index, 1).map((run) => run.stamp)).toEqual(['20261212T040000Z']);
+  });
+
+  it('counts the required cases of the newest run', () => {
+    const latest = latestKvbench(kvbenchRuns(index));
+    expect(latest).toMatchObject({ stamp: '20261212T040000Z', runId: 9, passed: true, required: 2, passing: 2, failing: [], allowed: ['vram'], skipped: [] });
+    const failed = latestKvbench(kvbenchRuns({ runs: [index.runs[1]] }));
+    expect(failed).toMatchObject({ passed: false, required: 2, passing: 1, failing: ['unit'], allowed: [], skipped: ['vram'] });
+  });
+
+  it('lays the cases out by run, the newest run\'s first', () => {
+    const rows = kvbenchRows(kvbenchRuns(index));
+    expect(rows.map((row) => row.label)).toEqual(['Run', 'unit', 'plan', 'vram', 'gone']);
+    expect(rows[0].cells.map((cell) => cell.status)).toEqual(['fail', 'pass']);
+    expect(rows[0].cells[1].detail).toBe('feat/wheels · 1.0.dev2');
+    expect(rows[1].cells.map((cell) => cell.status)).toEqual(['fail', 'pass']);
+    expect(rows[2].cells.map((cell) => [cell.status, cell.detail])).toEqual([
+      ['none', ''],
+      ['pass', '1m 15s'],
+    ]);
+    expect(rows[3].cells.map((cell) => cell.status)).toEqual(['skip', 'allowed']);
+    expect(rows[4].cells.map((cell) => cell.status)).toEqual(['pass', 'none']);
   });
 });

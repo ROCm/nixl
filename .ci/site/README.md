@@ -1,7 +1,7 @@
 # Results site
 
 The root page of the results site: a React app that reads the JSON the
-nightly and bench publishers put on `gh-pages` and shows it as a summary with
+nightly, KVBench and bench publishers put on `gh-pages` and shows it as a summary with
 selectable detail. What the site is and how it is published is in
 [amd-ci.md](../docs/amd-ci.md#reading-the-site).
 
@@ -14,7 +14,7 @@ sub-path.
 
 | View | Shows | Chosen by |
 | --- | --- | --- |
-| Overview | The latest night in numbers, how to install the published wheels, every branch that night, and each branch night by night. | |
+| Overview | The latest night in numbers, how to install the published wheels, every branch that night, each branch night by night, and each KVBench case run by run. | |
 | Nightly runs | The jobs, tests and checks of one night, or the grid of every check by night. | Branch, night, failures only |
 | Trends | Job and test durations, wheel sizes, transfer rates. | Metric, branch, up to eight series |
 | Benchmarks | The headline nixlbench run: lanes, cases needing attention, declared ratios. | Branch, lane, status, kind |
@@ -25,7 +25,7 @@ A choice is kept in the address (`#/nightly?branch=...&run=...`).
 ## Layout
 
 ```text
-src/data/      what the JSON means: nightly.js, bench.js, wheels.js, format.js (unit tested), load.js
+src/data/      what the JSON means: nightly.js, bench.js, kvbench.js, wheels.js, format.js (unit tested), load.js
 src/state.js   the address fragment and the colour slots of chosen series
 src/views/     one file per view
 src/components shared pieces, the status grid, the chart
@@ -63,8 +63,8 @@ SITE_DATA_DIR=/tmp/nixl-pages npm run dev
 
 `e2e/` drives the built app in a browser (Playwright) against a small site
 that the publishers themselves write, so the tests also hold the app to the
-data: a publisher that changes the shape of `summary.json` or `latest.json`
-fails here, before it reaches the site.
+data: a publisher that changes the shape of `summary.json`, `latest.json` or
+the KVBench `index.json` fails here, before it reaches the site.
 
 ```bash
 python3 ../scripts/amd_site_fixture.py --site /tmp/nixl-fixture   # an empty directory
@@ -76,7 +76,8 @@ SITE_DATA_DIR=/tmp/nixl-fixture npm run test:e2e
 What a test expects is read from that site's JSON where it can be. The nights
 of the fixture are made in
 [`amd_site_fixture.py`](../scripts/amd_site_fixture.py), in the shape the
-nightly's report job gives its summary; the bench half is published from the
+nightly's report job gives its summary, and so are its KVBench runs, from the
+`cases.tsv` the guest script leaves; the bench half is published from the
 bench fixture by `amd_bench_publish.py`.
 
 ## What runs on a pull request

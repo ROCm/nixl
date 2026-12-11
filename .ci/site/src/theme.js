@@ -42,6 +42,8 @@ const STATUS = {
   fail: { fill: '#d03b3b', text: '#ffffff', glyph: '✗', word: 'fail' },
   crash: { fill: '#d03b3b', text: '#ffffff', glyph: '!', word: 'crash' },
   timeout: { fill: '#fab219', text: '#0b0b0b', glyph: '◷', word: 'timeout' },
+  // A failure of something that is not required.
+  allowed: { fill: '#fab219', text: '#0b0b0b', glyph: '✗', word: 'fail (allowed)' },
   skip: { fill: null, text: null, glyph: '–', word: 'skip' },
   blocked: { fill: null, text: null, glyph: '⊘', word: 'blocked' },
   'not-run': { fill: null, text: null, glyph: '·', word: 'not run' },

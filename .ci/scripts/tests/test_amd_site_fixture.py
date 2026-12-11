@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of the site amd_site_fixture.py builds for the browser tests.
 
-    python3 -m unittest discover -s .ci/scripts/tests -v
+python3 -m unittest discover -s .ci/scripts/tests -v
 """
 
 from __future__ import annotations
@@ -54,6 +54,7 @@ class Fixture(unittest.TestCase):
             "classic.html",
             "site.json",
             "data/nightly/index.json",
+            "data/kvbench/index.json",
             "data/bench/v1/latest.json",
             "data/bench/v1/manifest.json",
             "bench/index.html",
@@ -92,6 +93,33 @@ class Fixture(unittest.TestCase):
         ]
         self.assertEqual(statuses.count("FAIL"), 1)
         self.assertIn("SKIP", statuses)
+
+    def test_kvbench_fails_once_and_then_passes_with_an_allowed_failure(self) -> None:
+        index = load(self.site / "data" / "kvbench" / "index.json")
+        runs = index["runs"]
+        self.assertEqual(
+            [run["stamp"] for run in runs],
+            [fixture.kvbench_stamp(n) for n in reversed(fixture.KVBENCH_NIGHTS)],
+        )
+        self.assertEqual([run["passed"] for run in runs], [True, True, False])
+        self.assertEqual({run["branch"] for run in runs}, {fixture.WHEELS_BRANCH})
+        optional = [run["cases"][-1] for run in runs]
+        self.assertEqual([case["required"] for case in optional], [False] * 3)
+        self.assertEqual(
+            [case["status"] for case in optional], ["fail", "skip", "skip"]
+        )
+        first = load(
+            self.site
+            / "data"
+            / "kvbench"
+            / fixture.kvbench_stamp(fixture.KVBENCH_FAILED_NIGHT)
+            / "summary.json"
+        )
+        self.assertEqual(first["reason"], "did not pass: unit")
+        self.assertEqual(first["source_run_id"], 45_000_000_000 + 2)
+        page = (self.site / "classic.html").read_text(encoding="utf-8")
+        self.assertIn("<h2>KVBench</h2>", page)
+        self.assertIn("ct-perftest-vram: fail (allowed)", page)
 
     def test_the_bench_run_is_of_the_branch_the_nights_build(self) -> None:
         latest = load(self.site / "data" / "bench" / "v1" / "latest.json")
