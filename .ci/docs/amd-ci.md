@@ -240,6 +240,51 @@ alone on it, because this SPDK cannot serve a block and a Key Value namespace
 together to Linux; and a runner reserves no hugepages, so the server has a
 pool of 1024 MB for everything it holds in memory.
 
+## KVBench
+
+`AMD KVBench` ([`amd-kvbench.yml`](../../.github/workflows/amd-kvbench.yml))
+runs KVBench, the tool in `benchmark/kvbench`, against the `nixl-rocm` and
+`nixlbench-rocm` wheels of a finished `AMD Nightly` or `ROCm Wheels` run. It
+is no part of the nightly: it builds no wheel, publishes nothing, and a
+failure in it stops nothing else. It runs on a pull request into `main-amd`
+that changes the workflow or its guest script, and by hand:
+
+```bash
+gh workflow run amd-kvbench.yml [-f run-id=<id of the run>] [-f branch=<branch>]
+```
+
+Without `run-id` it takes the latest nightly on `main-amd` that still has a
+nixlbench wheel, so the nightly has to build one: see
+[amd-bench.md](amd-bench.md#the-nixlbench-wheel). Without `branch` it takes the run's only
+branch, or [the wheels branch](#the-wheels-branch) when the run built several.
+KVBench itself is that of the commit the wheels were built from; the
+workflow's own files, the scripts and the VM definitions are those of the
+commit it runs at.
+
+It boots the guest of the bench's `vm1-local` lane, as that lane does and from
+the same pins, and installs the two wheels. In a second environment it then
+installs AMD's PyTorch, as the wheel's `rocm<X>.<Y>` extra does, and what
+KVBench's `pyproject.toml` asks for, except its `nixl` and `torch`, which on
+PyPI are the CUDA builds. [`amd_kvbench_guest.sh`](../scripts/amd_kvbench_guest.sh)
+starts an etcd server in the guest and runs:
+
+- KVBench's unit tests, and `kvcache` and `plan` on its example models;
+- `profile` with the POSIX backend on the guest's spare NVMe drive, WRITE and
+  READ. `profile` discards nixlbench's exit status, so the script starts
+  nixlbench through a launcher that keeps it and the arguments it was given;
+- `ct-perftest` with two ranks over UCX, in host memory and, where the guest's
+  GPU is usable, in GPU memory. The second is not required;
+- `sequential-ct-perftest` on two workloads of KVBench's generator: storage
+  alone with two ranks, and storage with UCX transfers with four.
+
+The ranks are processes in the one guest, and the workloads are a few MiB. No
+case uses `--verify-buffers`: as KVBench is today that check cannot pass.
+
+The job's summary has one row a case, and the job fails when a required case
+does. The `kvbench-results` artifact has what each case and each rank printed
+and the JSON KVBench wrote; `kvbench-diagnostics` has what the lane keeps of
+the guest and the stack.
+
 ## Repository settings
 
 | Setting | Value | Why |
