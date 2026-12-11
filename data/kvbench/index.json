@@ -1,0 +1,77 @@
+{
+ "schema": 1,
+ "runs": [
+  {
+   "run_id": 48829699549,
+   "source_run_id": 48706791772,
+   "branch": "for-upstream/feat/rocm-wheels",
+   "sha": "92e642adf3770dedc87cc0ddb30dce5a6d3173b7",
+   "version": "1.6.0.dev20261211",
+   "rocm": "10.2.0",
+   "stamp": "20261211T165153Z",
+   "passed": true,
+   "cases": [
+    {
+     "name": "etcd",
+     "status": "pass",
+     "required": true,
+     "seconds": 1.0
+    },
+    {
+     "name": "imports",
+     "status": "pass",
+     "required": true,
+     "seconds": 6.0
+    },
+    {
+     "name": "unit",
+     "status": "pass",
+     "required": true,
+     "seconds": 1.0
+    },
+    {
+     "name": "kvcache",
+     "status": "pass",
+     "required": true,
+     "seconds": 2.0
+    },
+    {
+     "name": "plan",
+     "status": "pass",
+     "required": true,
+     "seconds": 0.0
+    },
+    {
+     "name": "profile",
+     "status": "pass",
+     "required": true,
+     "seconds": 2.0
+    },
+    {
+     "name": "ct-perftest",
+     "status": "pass",
+     "required": true,
+     "seconds": 5.0
+    },
+    {
+     "name": "ctp-storage",
+     "status": "pass",
+     "required": true,
+     "seconds": 4.0
+    },
+    {
+     "name": "ctp-rdma",
+     "status": "pass",
+     "required": true,
+     "seconds": 9.0
+    },
+    {
+     "name": "ct-perftest-vram",
+     "status": "fail",
+     "required": false,
+     "seconds": 7.0
+    }
+   ]
+  }
+ ]
+}

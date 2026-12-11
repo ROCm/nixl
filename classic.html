@@ -133,6 +133,18 @@ The list of runs below does not.</p></noscript>
 </table>
 <p class="muted">Each night links to its summary.json; the list of nights is
 <a href="data/nightly/index.json">data/nightly/index.json</a>.</p>
+
+<h2>KVBench</h2>
+<p class="muted">KVBench, run in a QEMU guest on the wheels of each night. A
+case that is not required can fail without failing the run.</p>
+<table id="kvbench">
+<thead><tr><th>Run</th><th>Branch</th><th>Result</th><th>Cases</th></tr></thead>
+<tbody>
+<tr><td><a href="data/kvbench/20261211T165153Z/summary.json">2026-12-11 16:51 UTC</a></td><td><b>for-upstream/feat/rocm-wheels</b> 1.6.0.dev20261211 <code>92e642adf3</code></td><td>passed</td><td>etcd: pass<br>imports: pass<br>unit: pass<br>kvcache: pass<br>plan: pass<br>profile: pass<br>ct-perftest: pass<br>ctp-storage: pass<br>ctp-rdma: pass<br>ct-perftest-vram: fail (allowed)</td></tr>
+</tbody>
+</table>
+<p class="muted">Each run links to its summary.json; the list of runs is
+<a href="data/kvbench/index.json">data/kvbench/index.json</a>.</p>
 <div id="tip" role="tooltip"></div>
 
 <script>
