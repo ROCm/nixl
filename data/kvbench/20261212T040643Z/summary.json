@@ -1,0 +1,86 @@
+{
+ "schema": 1,
+ "stamp": "20261212T040643Z",
+ "run_id": 48928856065,
+ "run_attempt": 1,
+ "repository": "ROCm/nixl",
+ "source_run_id": 48925753887,
+ "branch": "for-upstream/feat/rocm-wheels",
+ "sha": "92e642adf3770dedc87cc0ddb30dce5a6d3173b7",
+ "version": "1.6.0.dev20261212",
+ "rocm": "10.2.0",
+ "passed": true,
+ "reason": null,
+ "cases": [
+  {
+   "name": "etcd",
+   "status": "pass",
+   "required": true,
+   "seconds": 0.0,
+   "description": "An etcd server for the ranks of the perftest cases"
+  },
+  {
+   "name": "imports",
+   "status": "pass",
+   "required": true,
+   "seconds": 5.0,
+   "description": "The wheels, PyTorch and the etcd client import; the server answers"
+  },
+  {
+   "name": "unit",
+   "status": "pass",
+   "required": true,
+   "seconds": 1.0,
+   "description": "KVBench's unit tests"
+  },
+  {
+   "name": "kvcache",
+   "status": "pass",
+   "required": true,
+   "seconds": 1.0,
+   "description": "kvcache for every example model architecture"
+  },
+  {
+   "name": "plan",
+   "status": "pass",
+   "required": true,
+   "seconds": 1.0,
+   "description": "plan as text, and as JSON for a glob of model configurations"
+  },
+  {
+   "name": "profile",
+   "status": "pass",
+   "required": true,
+   "seconds": 1.0,
+   "description": "profile with the POSIX backend, WRITE and READ, through nixlbench"
+  },
+  {
+   "name": "ct-perftest",
+   "status": "pass",
+   "required": true,
+   "seconds": 3.0,
+   "description": "ct-perftest: 1 MiB between two ranks over UCX, host memory"
+  },
+  {
+   "name": "ctp-storage",
+   "status": "pass",
+   "required": true,
+   "seconds": 3.0,
+   "description": "sequential-ct-perftest: a generated storage workload, two ranks"
+  },
+  {
+   "name": "ctp-rdma",
+   "status": "pass",
+   "required": true,
+   "seconds": 7.0,
+   "description": "sequential-ct-perftest: a generated storage and UCX workload, four ranks"
+  },
+  {
+   "name": "ct-perftest-vram",
+   "status": "fail",
+   "required": false,
+   "seconds": 5.0,
+   "description": "ct-perftest: 64 KiB between two ranks over UCX, GPU memory"
+  }
+ ]
+}
