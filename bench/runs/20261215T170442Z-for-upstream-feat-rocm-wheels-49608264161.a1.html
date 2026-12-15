@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nixlbench run 2026-12-15 17:04 UTC · for-upstream/feat/rocm-wheels</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --rule: #d1d9e0;
+  --card: #f6f8fa; --series: #2a78d6;
+  --pass: #1baf7a; --fail: #d03b3b; --skip: #fab219; --blocked: #8c959f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --rule: #3d444d;
+    --card: #151b23; --series: #5b9dea;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; padding: 1.5rem 1rem 3rem; max-width: 84rem;
+  background: var(--bg); color: var(--fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.25rem; margin: 2.5rem 0 .25rem; padding-top: 1rem;
+     border-top: 1px solid var(--rule); }
+h3 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
+p { margin: .4rem 0; }
+ul { margin: .4rem 0; padding-left: 1.3rem; }
+a { color: var(--series); }
+code, pre { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { overflow-wrap: anywhere; }
+pre { margin: .2rem 0 .5rem; padding: .4rem .6rem; max-height: 16rem;
+  overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.muted { color: var(--muted); }
+.note { border-left: 3px solid var(--skip); padding: .4rem .8rem;
+        background: var(--card); margin: .8rem 0; }
+.verdict { margin: .8rem 0; padding: .6rem .9rem; border-radius: 8px;
+  font-size: 1.15rem; font-weight: 600; background: var(--card);
+  border: 1px solid var(--rule); border-left: .5rem solid var(--pass); }
+.verdict.fail { background: var(--fail); border-color: var(--fail);
+  color: #ffffff; }
+.verdict a { color: inherit; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; vertical-align: top;
+  padding: .3rem .9rem .3rem 0; border-bottom: 1px solid var(--rule); }
+thead th { font-weight: 600; vertical-align: bottom; }
+td.num, th.num { text-align: right; }
+td.num { white-space: nowrap; }
+td.key { min-width: 13rem; }
+td.nowrap { white-space: nowrap; }
+td.wrap { overflow-wrap: anywhere; }
+table.grid { font-size: 12px; }
+table.grid th, table.grid td { padding-right: .45rem; }
+tr.main > td { border-bottom: 0; padding-bottom: .1rem; }
+tr.more > td { padding-top: 0; }
+.label { font-size: 12px; color: var(--muted); margin: .3rem 0 0; }
+.st { display: inline-block; padding: 0 .4rem; border-radius: 4px;
+  font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.st.pass { background: var(--pass); color: #04281b; }
+.st.fail { background: var(--fail); color: #ffffff; }
+.st.skip { background: var(--skip); color: #3a2800; }
+.st.blocked { background: var(--blocked); color: #0d1117; }
+.st.none, .st.muted { border-color: var(--rule); color: var(--muted); }
+.badge { display: inline-block; padding: 0 .35rem; border-radius: 4px;
+  border: 1px solid var(--fail); font-size: 11px; font-weight: 600; }
+details { margin: .3rem 0; }
+summary { cursor: pointer; }
+summary > h2 { display: inline; border: 0; margin: 0; padding: 0; }
+details.section { margin-top: 2.5rem; padding-top: 1rem;
+  border-top: 1px solid var(--rule); }
+.legend { font-size: 12px; color: var(--muted); list-style: none;
+  padding: 0; display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; }
+footer { margin-top: 2.5rem; padding-top: 1rem; font-size: 13px;
+  border-top: 1px solid var(--rule); }
+</style>
+</head>
+<body>
+<p class="muted"><a href="../../index.html">NIXL on ROCm: nightly results</a> › <a href="../index.html">nixlbench runs</a> › this run</p>
+<h1>nixlbench run of 2026-12-15 17:04 UTC</h1>
+<p>branch <b>for-upstream/feat/rocm-wheels</b> · commit <a href="https://github.com/ROCm/nixl/commit/183d706a3caf6c2f957259a5a9badf0976c2a437"><code>183d706a3c</code></a> · NIXL 1.6.0.dev20261215 · tier nightly · reason nightly · started 2026-12-15 17:56 UTC · took 10m 26s</p>
+<p><a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run 49608264161 attempt 1</a> · <a href="https://github.com/ROCm/nixl/actions/runs/49597558315">nightly run</a> · <a href="https://github.com/ROCm/nixl/releases/download/bench-raw-2026-12/bench-20261215T170442Z-for-upstream-feat-rocm-wheels-49608264161.a1.ndjson.gz">raw records</a> · <a href="https://github.com/ROCm/nixl/releases/download/bench-raw-2026-12/bench-20261215T170442Z-for-upstream-feat-rocm-wheels-49608264161.a1.logs.tar.gz">logs tarball</a> · <a href="https://github.com/ROCm/nixl/releases/tag/bench-raw-2026-12">release of the raw files</a> · <a href="../../data/bench/v1/matrix/871f198858d56a05d56ff701c0a5202286372a64d47825a6abd8f6ee32548a43.json">matrix</a> · <a href="../../data/bench/v1/night/20261215T170442Z/for-upstream-feat-rocm-wheels/49608264161.a1/index.json">index.json</a></p>
+<p class="verdict fail"><a href="#failures">2 of 313 cases failed · 0 skipped · 46 blocked · 265 passed</a></p>
+<p>Jump to: <a href="#failures">failures (2)</a> · <a href="#skipped">skipped (0)</a> · <a href="#lanes">lanes</a> · <a href="#coverage">blocked</a> · <a href="#ratios">ratios</a></p>
+<h2 id="failures">Failed, timed out, crashed or not run (2)</h2>
+<h3 id="groups">By cause (1 group)</h3>
+<div class="scroll">
+<table>
+<thead><tr><th class="num">Count</th><th>Status</th><th>Reason</th><th>Backend</th><th>Engine / transport</th><th>Memory</th><th>Lanes</th><th>ROCm</th><th>Rows seen/expected</th><th>Duration</th></tr></thead>
+<tbody>
+<tr class="main"><td class="num">2</td><td><span class="st fail">fail</span></td><td>exit-nonzero</td><td>AIS</td><td>fast-required</td><td>VRAM→FILE ×2</td><td>vm1-pcie ×2</td><td>10.2.0</td><td>0/2</td><td>1.7 s</td></tr>
+<tr class="more"><td></td><td colspan="9"><div class="label">error excerpt of the first case</div><pre>E1215 12:03:31.610068 8742 ais_mt_engine.cpp:103] AIS: hipFileWrite failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:31.610442 8742 ais_mt_engine.cpp:103] AIS: hipFileWrite failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:31.618761 8741 ais_mt_engine.cpp:103] AIS: hipFileWrite failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:31.618845 8735 nixl_agent.cpp:1356] getXferStatus: backend &#x27;AIS&#x27; returned error status</pre></td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="cases">Every case (2)</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>Status</th><th>Case</th><th>Lane</th><th>ROCm</th><th>Backend</th><th>Engine</th><th>Transport (asked → seen)</th><th>Memory</th><th>Op</th><th>Reason</th><th>Exit init / tgt</th><th class="num">Rows seen/expected</th><th class="num">Duration</th></tr></thead>
+<tbody>
+<tr class="main" id="case-10-2-0-vm1-pcie-ais-fast-required-WRITE-S-head-0"><td><span class="st fail">fail</span></td><td class="key"><code>vm1-pcie/ais/fast-required/WRITE/S</code></td><td>vm1-pcie</td><td>10.2.0</td><td>AIS</td><td>fast-required</td><td>none</td><td>VRAM→FILE</td><td>WRITE</td><td>exit-nonzero</td><td>1 / -</td><td class="num">0/1</td><td class="num">1.7 s</td></tr>
+<tr class="more"><td></td><td colspan="12"><div class="label">error excerpt</div><pre>E1215 12:03:31.610068 8742 ais_mt_engine.cpp:103] AIS: hipFileWrite failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:31.610442 8742 ais_mt_engine.cpp:103] AIS: hipFileWrite failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:31.618761 8741 ais_mt_engine.cpp:103] AIS: hipFileWrite failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:31.618845 8735 nixl_agent.cpp:1356] getXferStatus: backend &#x27;AIS&#x27; returned error status</pre><details><summary>Command line</summary><pre>HIPFILE_ALLOW_COMPAT_MODE=false HIPFILE_FORCE_COMPAT_MODE=false /home/ubuntu/amd-bench/venv/bin/nixlbench --backend=AIS --op_type=WRITE --initiator_seg_type=VRAM --scheme=pairwise --num_threads=1 --storage_enable_direct=true --check_consistency=true --filepath=/mnt/amd-bench/fs/ais/WRITE --gds_mt_num_threads=4 --large_blk_iter_ftr=4 --max_batch_size=4 --max_block_size=65536 --num_iter=64 --start_batch_size=4 --start_block_size=65536 --total_buffer_size=33554432 --warmup_iter=16</pre></details><div>Logs: <code>vm1-pcie-10.2.0/logs/023-vm1-pcie__ais__fast-required__WRITE__S/</code> in the <a href="https://github.com/ROCm/nixl/releases/download/bench-raw-2026-12/bench-20261215T170442Z-for-upstream-feat-rocm-wheels-49608264161.a1.logs.tar.gz">logs tarball</a> (<code>init.stdout.log</code>, <code>init.stderr.log</code>; two-sided cases also <code>init.ucx.log</code> and <code>tgt.*</code>).</div></td></tr>
+<tr class="main" id="case-10-2-0-vm1-pcie-ais-fast-required-READ-S-head-0"><td><span class="st fail">fail</span></td><td class="key"><code>vm1-pcie/ais/fast-required/READ/S</code></td><td>vm1-pcie</td><td>10.2.0</td><td>AIS</td><td>fast-required</td><td>none</td><td>VRAM→FILE</td><td>READ</td><td>exit-nonzero</td><td>1 / -</td><td class="num">0/1</td><td class="num">1.7 s</td></tr>
+<tr class="more"><td></td><td colspan="12"><div class="label">error excerpt</div><pre>E1215 12:03:34.178281 9054 ais_mt_engine.cpp:103] AIS: hipFileRead failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:34.182112 9055 ais_mt_engine.cpp:103] AIS: hipFileRead failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:34.182290 9052 ais_mt_engine.cpp:103] AIS: hipFileRead failed after 0 out of 65536 bytes: system error: No such device
+E1215 12:03:34.182317 9048 nixl_agent.cpp:1356] getXferStatus: backend &#x27;AIS&#x27; returned error status NI</pre><details><summary>Command line</summary><pre>HIPFILE_ALLOW_COMPAT_MODE=false HIPFILE_FORCE_COMPAT_MODE=false /home/ubuntu/amd-bench/venv/bin/nixlbench --backend=AIS --op_type=READ --initiator_seg_type=VRAM --scheme=pairwise --num_threads=1 --storage_enable_direct=true --check_consistency=true --filepath=/mnt/amd-bench/fs/ais/READ --gds_mt_num_threads=4 --large_blk_iter_ftr=4 --max_batch_size=4 --max_block_size=65536 --num_iter=64 --start_batch_size=4 --start_block_size=65536 --total_buffer_size=33554432 --warmup_iter=16</pre></details><div>Logs: <code>vm1-pcie-10.2.0/logs/024-vm1-pcie__ais__fast-required__READ__S/</code> in the <a href="https://github.com/ROCm/nixl/releases/download/bench-raw-2026-12/bench-20261215T170442Z-for-upstream-feat-rocm-wheels-49608264161.a1.logs.tar.gz">logs tarball</a> (<code>init.stdout.log</code>, <code>init.stderr.log</code>; two-sided cases also <code>init.ucx.log</code> and <code>tgt.*</code>).</div></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="skipped">Skipped (0)</h2>
+<p>No case was skipped.</p>
+<h2 id="lanes">Lanes</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Lane</th><th>ROCm</th><th>Environment</th><th>Timing</th><th>Run</th><th class="num">pass</th><th class="num">fail</th><th class="num">timeout</th><th class="num">crash</th><th class="num">skip</th><th class="num">blocked</th><th class="num">not-run</th><th class="num">Tests p/f/s/t</th><th class="num">Calibration GB/s</th><th class="num">Started (UTC)</th><th class="num">Took</th></tr></thead>
+<tbody>
+<tr id="lane-bench-container-10-1-0"><td>bench-container</td><td>10.1.0</td><td>gha-container</td><td>container</td><td><span class="st pass">complete</span></td><td class="num">34</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">7</td><td class="num">0</td><td class="num">0/0/0/0</td><td class="num">10.64</td><td class="num">17:56</td><td class="num">7m 18s</td></tr>
+<tr id="lane-bench-container-10-2-0"><td>bench-container</td><td>10.2.0</td><td>gha-container</td><td>container</td><td><span class="st pass">complete</span></td><td class="num">34</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">7</td><td class="num">0</td><td class="num">0/0/0/0</td><td class="num">14.64</td><td class="num">17:56</td><td class="num">5m 29s</td></tr>
+<tr id="lane-bench-container-7-14-1"><td>bench-container</td><td>7.14.1</td><td>gha-container</td><td>container</td><td><span class="st pass">complete</span></td><td class="num">34</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">7</td><td class="num">0</td><td class="num">0/0/0/0</td><td class="num">11.43</td><td class="num">17:56</td><td class="num">5m 17s</td></tr>
+<tr id="lane-vm1-fabric-10-2-0"><td>vm1-fabric</td><td>10.2.0</td><td>gha-kvm-vm1-nvmeof</td><td>emulated</td><td><span class="st pass">complete</span></td><td class="num">28</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">11</td><td class="num">0</td><td class="num">7/0/0/0</td><td class="num">15.47</td><td class="num">17:57</td><td class="num">49s</td></tr>
+<tr id="lane-vm1-local-10-2-0"><td>vm1-local</td><td>10.2.0</td><td>gha-kvm-vm1</td><td>emulated</td><td><span class="st pass">complete</span></td><td class="num">40</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">13/0/0/0</td><td class="num">18.88</td><td class="num">17:58</td><td class="num">5m 00s</td></tr>
+<tr id="lane-vm1-loop-10-2-0"><td>vm1-loop</td><td>10.2.0</td><td>gha-kvm-vm1-loopback</td><td>emulated</td><td><span class="st pass">complete</span></td><td class="num">21</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">35/0/0/0</td><td class="num">16.12</td><td class="num">17:58</td><td class="num">4m 15s</td></tr>
+<tr id="lane-vm1-pcie-10-2-0"><td>vm1-pcie</td><td>10.2.0</td><td>gha-kvm-vm1-spdk</td><td>emulated</td><td><span class="st pass">complete</span></td><td class="num">26</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">6/0/0/0</td><td class="num">14.18</td><td class="num">18:02</td><td class="num">1m 52s</td></tr>
+<tr id="lane-vm1-pcie-kv-10-2-0"><td>vm1-pcie-kv</td><td>10.2.0</td><td>gha-kvm-vm1-spdk-kv</td><td>emulated</td><td><span class="st pass">complete</span></td><td class="num">14</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">6/0/0/0</td><td class="num">15.26</td><td class="num">18:04</td><td class="num">35s</td></tr>
+<tr id="lane-vm1-s3-none"><td>vm1-s3</td><td>none</td><td>gha-kvm-vm1-s3</td><td>emulated</td><td><span class="st blocked">blocked</span> (W4)</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">8</td><td class="num">0</td><td class="num">0/0/0/0</td><td class="num">-</td><td class="num">-</td><td class="num">-</td></tr>
+<tr id="lane-vm2-lfverbs-none"><td>vm2-lfverbs</td><td>none</td><td>gha-kvm-vm2</td><td>emulated</td><td><span class="st blocked">blocked</span> (W15)</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">4</td><td class="num">0</td><td class="num">0/0/0/0</td><td class="num">-</td><td class="num">-</td><td class="num">-</td></tr>
+<tr id="lane-vm2-net-10-2-0"><td>vm2-net</td><td>10.2.0</td><td>gha-kvm-vm2</td><td>emulated</td><td><span class="st pass">complete</span></td><td class="num">34</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">2</td><td class="num">0</td><td class="num">84/0/0/0</td><td class="num">15.23</td><td class="num">17:58</td><td class="num">7m 56s</td></tr>
+</tbody>
+</table>
+</div>
+<ul class="muted">
+<li>bench-container 10.1.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-bench-container-10.1.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>bench-container 10.2.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-bench-container-10.2.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>bench-container 7.14.1: guest and NIC diagnostics: artifact <code>bench-diagnostics-bench-container-7.14.1-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>vm1-fabric 10.2.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-vm1-fabric-10.2.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>vm1-local 10.2.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-vm1-local-10.2.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>vm1-loop 10.2.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-vm1-loop-10.2.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>vm1-pcie 10.2.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-vm1-pcie-10.2.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>vm1-pcie-kv 10.2.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-vm1-pcie-kv-10.2.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+<li>vm2-net 10.2.0: guest and NIC diagnostics: artifact <code>bench-diagnostics-vm2-net-10.2.0-for-upstream-feat-rocm-wheels</code> on the <a href="https://github.com/ROCm/nixl/actions/runs/49608264161/attempts/1">Actions run</a>; expires with the run</li>
+</ul>
+<h2 id="coverage">Blocked: what each lane waits for (32 cases)</h2>
+<p class="muted">46 records over 3 ROCm versions.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Lane</th><th>Waits for</th><th class="num">Cases</th><th>ROCm</th><th>Case keys</th></tr></thead>
+<tbody>
+<tr><td>bench-container</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">E8</a></td><td class="num">2</td><td>10.1.0, 10.2.0, 7.14.1</td><td><details><summary>2 case keys</summary><code>bench-container/libfabric/tcp/DD/READ/S</code><br><code>bench-container/libfabric/tcp/DD/WRITE/S</code></details></td></tr>
+<tr><td>bench-container</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">nixlbench-redis-read-sweep</a></td><td class="num">1</td><td>10.1.0, 10.2.0, 7.14.1</td><td><details><summary>1 case key</summary><code>bench-container/redis/READ/N</code></details></td></tr>
+<tr><td>bench-container</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">ucx-shm-ep</a></td><td class="num">4</td><td>10.1.0, 10.2.0, 7.14.1</td><td><details><summary>4 case keys</summary><code>bench-container/ucx/shm/DD/READ/N</code><br><code>bench-container/ucx/shm/DD/READ/S</code><br><code>bench-container/ucx/shm/DD/WRITE/N</code><br><code>bench-container/ucx/shm/DD/WRITE/S</code></details></td></tr>
+<tr><td>vm1-fabric</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">W16</a></td><td class="num">11</td><td>10.2.0</td><td><details><summary>11 case keys</summary><code>vm1-fabric/kv/DRAM/QUERY/KV-R-4096</code><br><code>vm1-fabric/kv/DRAM/READ/KV-R-131072</code><br><code>vm1-fabric/kv/DRAM/READ/KV-R-16384</code><br><code>vm1-fabric/kv/DRAM/READ/KV-R-4096</code><br><code>vm1-fabric/kv/DRAM/READ/KV-R-65536</code><br><code>vm1-fabric/kv/DRAM/WRITE/KV-W</code><br><code>vm1-fabric/kv/VRAM/READ/KV-R-131072</code><br><code>vm1-fabric/kv/VRAM/READ/KV-R-16384</code><br><code>vm1-fabric/kv/VRAM/READ/KV-R-4096</code><br><code>vm1-fabric/kv/VRAM/READ/KV-R-65536</code><br><code>vm1-fabric/kv/VRAM/WRITE/KV-W</code></details></td></tr>
+<tr><td>vm1-s3</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">W4</a></td><td class="num">2</td><td>none</td><td><details><summary>2 case keys</summary><code>vm1-s3/obj/std/READ/small</code><br><code>vm1-s3/obj/std/WRITE/small</code></details></td></tr>
+<tr><td>vm1-s3</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">W4</a>, <a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">W14</a></td><td class="num">6</td><td>none</td><td><details><summary>6 case keys</summary><code>vm1-s3/obj/hipobj/DRAM/READ/S</code><br><code>vm1-s3/obj/hipobj/DRAM/WRITE/N</code><br><code>vm1-s3/obj/hipobj/DRAM/WRITE/S</code><br><code>vm1-s3/obj/hipobj/VRAM/READ/S</code><br><code>vm1-s3/obj/hipobj/VRAM/WRITE/N</code><br><code>vm1-s3/obj/hipobj/VRAM/WRITE/S</code></details></td></tr>
+<tr><td>vm2-lfverbs</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">W15</a></td><td class="num">4</td><td>none</td><td><details><summary>4 case keys</summary><code>vm2-lfverbs/libfabric/verbs/DD/READ/S</code><br><code>vm2-lfverbs/libfabric/verbs/DD/WRITE/S</code><br><code>vm2-lfverbs/libfabric/verbs/VV/READ/S</code><br><code>vm2-lfverbs/libfabric/verbs/VV/WRITE/S</code></details></td></tr>
+<tr><td>vm2-net</td><td><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md#blocker-codes">E8</a></td><td class="num">2</td><td>10.2.0</td><td><details><summary>2 case keys</summary><code>vm2-net/libfabric/tcp/DD/READ/S</code><br><code>vm2-net/libfabric/tcp/DD/WRITE/S</code></details></td></tr>
+</tbody>
+</table>
+</div>
+<details class="section">
+<summary><h2 id="ratios">Declared ratios (44)</h2></summary>
+<p class="note">Everything here runs on emulated devices on shared GitHub runners. A failure is a real failure. A rate only shows change from one run to the next and says nothing about real hardware.</p>
+<p class="muted">Each point is block size × batch size: the ratio, then the two rates in GB/s it was taken from, each the median over the rounds of that case.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Pair</th><th>Kind</th><th>Lane</th><th>ROCm</th><th>Numerator over denominator</th><th>Points</th></tr></thead>
+<tbody>
+<tr><td class="key"><code>bench-container/direct-buffered/AIO/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.1.0</td><td class="key"><code>bench-container/posix/AIO/direct/WRITE/S</code> over <code>bench-container/posix/AIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0115</b> (0.254 / 22.046)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/AIO/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.1.0</td><td class="key"><code>bench-container/posix/AIO/direct/READ/S</code> over <code>bench-container/posix/AIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0059</b> (0.135 / 23.109)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/URING/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.1.0</td><td class="key"><code>bench-container/posix/URING/direct/WRITE/S</code> over <code>bench-container/posix/URING/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0029</b> (0.038 / 13.087)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/URING/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.1.0</td><td class="key"><code>bench-container/posix/URING/direct/READ/S</code> over <code>bench-container/posix/URING/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0036</b> (0.039 / 10.908)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/POSIXAIO/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.1.0</td><td class="key"><code>bench-container/posix/POSIXAIO/direct/WRITE/S</code> over <code>bench-container/posix/POSIXAIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0375</b> (0.247 / 6.582)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/POSIXAIO/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.1.0</td><td class="key"><code>bench-container/posix/POSIXAIO/direct/READ/S</code> over <code>bench-container/posix/POSIXAIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0346</b> (0.262 / 7.564)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/AIO/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.2.0</td><td class="key"><code>bench-container/posix/AIO/direct/WRITE/S</code> over <code>bench-container/posix/AIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0137</b> (0.289 / 21.130)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/AIO/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.2.0</td><td class="key"><code>bench-container/posix/AIO/direct/READ/S</code> over <code>bench-container/posix/AIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0272</b> (0.596 / 21.931)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/URING/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.2.0</td><td class="key"><code>bench-container/posix/URING/direct/WRITE/S</code> over <code>bench-container/posix/URING/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0241</b> (0.280 / 11.627)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/URING/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.2.0</td><td class="key"><code>bench-container/posix/URING/direct/READ/S</code> over <code>bench-container/posix/URING/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0504</b> (0.596 / 11.840)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/POSIXAIO/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.2.0</td><td class="key"><code>bench-container/posix/POSIXAIO/direct/WRITE/S</code> over <code>bench-container/posix/POSIXAIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0431</b> (0.254 / 5.901)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/POSIXAIO/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>10.2.0</td><td class="key"><code>bench-container/posix/POSIXAIO/direct/READ/S</code> over <code>bench-container/posix/POSIXAIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0744</b> (0.520 / 6.991)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/AIO/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>7.14.1</td><td class="key"><code>bench-container/posix/AIO/direct/WRITE/S</code> over <code>bench-container/posix/AIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0111</b> (0.279 / 25.078)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/AIO/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>7.14.1</td><td class="key"><code>bench-container/posix/AIO/direct/READ/S</code> over <code>bench-container/posix/AIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0179</b> (0.552 / 30.728)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/URING/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>7.14.1</td><td class="key"><code>bench-container/posix/URING/direct/WRITE/S</code> over <code>bench-container/posix/URING/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0266</b> (0.279 / 10.499)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/URING/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>7.14.1</td><td class="key"><code>bench-container/posix/URING/direct/READ/S</code> over <code>bench-container/posix/URING/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0312</b> (0.561 / 17.963)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/POSIXAIO/WRITE/S</code></td><td>direct-buffered</td><td>bench-container</td><td>7.14.1</td><td class="key"><code>bench-container/posix/POSIXAIO/direct/WRITE/S</code> over <code>bench-container/posix/POSIXAIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0407</b> (0.278 / 6.831)</td></tr>
+<tr><td class="key"><code>bench-container/direct-buffered/POSIXAIO/READ/S</code></td><td>direct-buffered</td><td>bench-container</td><td>7.14.1</td><td class="key"><code>bench-container/posix/POSIXAIO/direct/READ/S</code> over <code>bench-container/posix/POSIXAIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0397</b> (0.274 / 6.896)</td></tr>
+<tr><td class="key"><code>vm1-fabric/direct-buffered/AIO/WRITE/S</code></td><td>direct-buffered</td><td>vm1-fabric</td><td>10.2.0</td><td class="key"><code>vm1-fabric/posix/AIO/direct/WRITE/S</code> over <code>vm1-fabric/posix/AIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0346</b> (0.550 / 15.888)</td></tr>
+<tr><td class="key"><code>vm1-fabric/direct-buffered/AIO/READ/S</code></td><td>direct-buffered</td><td>vm1-fabric</td><td>10.2.0</td><td class="key"><code>vm1-fabric/posix/AIO/direct/READ/S</code> over <code>vm1-fabric/posix/AIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0328</b> (0.586 / 17.886)</td></tr>
+<tr><td class="key"><code>vm1-fabric/direct-buffered/URING/WRITE/S</code></td><td>direct-buffered</td><td>vm1-fabric</td><td>10.2.0</td><td class="key"><code>vm1-fabric/posix/URING/direct/WRITE/S</code> over <code>vm1-fabric/posix/URING/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.1093</b> (0.614 / 5.617)</td></tr>
+<tr><td class="key"><code>vm1-fabric/direct-buffered/URING/READ/S</code></td><td>direct-buffered</td><td>vm1-fabric</td><td>10.2.0</td><td class="key"><code>vm1-fabric/posix/URING/direct/READ/S</code> over <code>vm1-fabric/posix/URING/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0277</b> (0.584 / 21.050)</td></tr>
+<tr><td class="key"><code>vm1-fabric/direct-buffered/POSIXAIO/WRITE/S</code></td><td>direct-buffered</td><td>vm1-fabric</td><td>10.2.0</td><td class="key"><code>vm1-fabric/posix/POSIXAIO/direct/WRITE/S</code> over <code>vm1-fabric/posix/POSIXAIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0400</b> (0.157 / 3.917)</td></tr>
+<tr><td class="key"><code>vm1-fabric/direct-buffered/POSIXAIO/READ/S</code></td><td>direct-buffered</td><td>vm1-fabric</td><td>10.2.0</td><td class="key"><code>vm1-fabric/posix/POSIXAIO/direct/READ/S</code> over <code>vm1-fabric/posix/POSIXAIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0307</b> (0.150 / 4.890)</td></tr>
+<tr><td class="key"><code>vm1-local/vram-dram/tcp/WRITE/N</code></td><td>vram-dram</td><td>vm1-local</td><td>10.2.0</td><td class="key"><code>vm1-local/ucx/tcp/VV/WRITE/N</code> over <code>vm1-local/ucx/tcp/DD/WRITE/N</code></td><td class="nowrap">4096×4: <b>0.0005</b> (0.000 / 0.735)<br>8192×4: <b>0.0005</b> (0.001 / 1.571)<br>16384×4: <b>0.0006</b> (0.002 / 2.650)<br>32768×4: <b>0.0005</b> (0.002 / 4.950)<br>65536×4: <b>0.0006</b> (0.004 / 6.865)<br>131072×4: <b>0.0011</b> (0.010 / 9.268)<br>262144×4: <b>0.0018</b> (0.018 / 9.782)<br>524288×4: <b>0.0022</b> (0.024 / 11.225)<br>1048576×4: <b>0.0026</b> (0.032 / 12.237)</td></tr>
+<tr><td class="key"><code>vm1-local/direct-buffered/AIO/WRITE/S</code></td><td>direct-buffered</td><td>vm1-local</td><td>10.2.0</td><td class="key"><code>vm1-local/posix/AIO/direct/WRITE/S</code> over <code>vm1-local/posix/AIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0069</b> (0.281 / 40.920)</td></tr>
+<tr><td class="key"><code>vm1-local/direct-buffered/AIO/READ/S</code></td><td>direct-buffered</td><td>vm1-local</td><td>10.2.0</td><td class="key"><code>vm1-local/posix/AIO/direct/READ/S</code> over <code>vm1-local/posix/AIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0127</b> (0.478 / 37.702)</td></tr>
+<tr><td class="key"><code>vm1-local/direct-buffered/URING/WRITE/S</code></td><td>direct-buffered</td><td>vm1-local</td><td>10.2.0</td><td class="key"><code>vm1-local/posix/URING/direct/WRITE/S</code> over <code>vm1-local/posix/URING/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0106</b> (0.033 / 3.128)</td></tr>
+<tr><td class="key"><code>vm1-local/direct-buffered/URING/READ/S</code></td><td>direct-buffered</td><td>vm1-local</td><td>10.2.0</td><td class="key"><code>vm1-local/posix/URING/direct/READ/S</code> over <code>vm1-local/posix/URING/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0098</b> (0.479 / 48.771)</td></tr>
+<tr><td class="key"><code>vm1-local/direct-buffered/POSIXAIO/WRITE/S</code></td><td>direct-buffered</td><td>vm1-local</td><td>10.2.0</td><td class="key"><code>vm1-local/posix/POSIXAIO/direct/WRITE/S</code> over <code>vm1-local/posix/POSIXAIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0057</b> (0.035 / 6.179)</td></tr>
+<tr><td class="key"><code>vm1-local/direct-buffered/POSIXAIO/READ/S</code></td><td>direct-buffered</td><td>vm1-local</td><td>10.2.0</td><td class="key"><code>vm1-local/posix/POSIXAIO/direct/READ/S</code> over <code>vm1-local/posix/POSIXAIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0123</b> (0.108 / 8.835)</td></tr>
+<tr><td class="key"><code>vm1-loop/vram-dram/rc/WRITE/N-r</code></td><td>vram-dram</td><td>vm1-loop</td><td>10.2.0</td><td class="key"><code>vm1-loop/ucx/rc/VV/WRITE/N-r</code> over <code>vm1-loop/ucx/rc/DD/WRITE/N-r</code></td><td class="nowrap">4096×4: <b>0.0037</b> (0.000 / 0.082)<br>8192×4: <b>0.0036</b> (0.001 / 0.161)<br>16384×4: <b>0.0034</b> (0.001 / 0.326)<br>32768×4: <b>0.0034</b> (0.002 / 0.592)<br>65536×4: <b>0.0028</b> (0.003 / 1.178)<br>131072×4: <b>0.0038</b> (0.008 / 2.093)<br>262144×4: <b>0.0038</b> (0.013 / 3.421)<br>524288×4: <b>0.0038</b> (0.019 / 4.888)<br>1048576×4: <b>0.0032</b> (0.025 / 7.580)</td></tr>
+<tr><td class="key"><code>vm1-pcie/direct-buffered/AIO/WRITE/S</code></td><td>direct-buffered</td><td>vm1-pcie</td><td>10.2.0</td><td class="key"><code>vm1-pcie/posix/AIO/direct/WRITE/S</code> over <code>vm1-pcie/posix/AIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.1021</b> (1.170 / 11.460)</td></tr>
+<tr><td class="key"><code>vm1-pcie/direct-buffered/AIO/READ/S</code></td><td>direct-buffered</td><td>vm1-pcie</td><td>10.2.0</td><td class="key"><code>vm1-pcie/posix/AIO/direct/READ/S</code> over <code>vm1-pcie/posix/AIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0435</b> (0.587 / 13.508)</td></tr>
+<tr><td class="key"><code>vm1-pcie/direct-buffered/URING/WRITE/S</code></td><td>direct-buffered</td><td>vm1-pcie</td><td>10.2.0</td><td class="key"><code>vm1-pcie/posix/URING/direct/WRITE/S</code> over <code>vm1-pcie/posix/URING/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.2399</b> (1.232 / 5.137)</td></tr>
+<tr><td class="key"><code>vm1-pcie/direct-buffered/URING/READ/S</code></td><td>direct-buffered</td><td>vm1-pcie</td><td>10.2.0</td><td class="key"><code>vm1-pcie/posix/URING/direct/READ/S</code> over <code>vm1-pcie/posix/URING/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0335</b> (0.588 / 17.531)</td></tr>
+<tr><td class="key"><code>vm1-pcie/direct-buffered/POSIXAIO/WRITE/S</code></td><td>direct-buffered</td><td>vm1-pcie</td><td>10.2.0</td><td class="key"><code>vm1-pcie/posix/POSIXAIO/direct/WRITE/S</code> over <code>vm1-pcie/posix/POSIXAIO/buffered/WRITE/S</code></td><td class="nowrap">65536×4: <b>0.0113</b> (0.044 / 3.886)</td></tr>
+<tr><td class="key"><code>vm1-pcie/direct-buffered/POSIXAIO/READ/S</code></td><td>direct-buffered</td><td>vm1-pcie</td><td>10.2.0</td><td class="key"><code>vm1-pcie/posix/POSIXAIO/direct/READ/S</code> over <code>vm1-pcie/posix/POSIXAIO/buffered/READ/S</code></td><td class="nowrap">65536×4: <b>0.0443</b> (0.167 / 3.775)</td></tr>
+<tr><td class="key"><code>vm1-pcie-kv/vram-dram/kv/WRITE/KV-W</code></td><td>vram-dram</td><td>vm1-pcie-kv</td><td>10.2.0</td><td class="key"><code>vm1-pcie-kv/kv/VRAM/WRITE/KV-W</code> over <code>vm1-pcie-kv/kv/DRAM/WRITE/KV-W</code></td><td class="nowrap">4096×1: <b>0.0053</b> (0.002 / 0.448)<br>4096×2: <b>0.0035</b> (0.002 / 0.696)<br>4096×4: <b>0.0021</b> (0.003 / 1.403)<br>4096×8: <b>0.0018</b> (0.003 / 1.583)<br>8192×1: <b>0.0054</b> (0.005 / 0.829)<br>8192×2: <b>0.0054</b> (0.005 / 0.943)<br>8192×4: <b>0.0022</b> (0.005 / 2.301)<br>8192×8: <b>0.0022</b> (0.006 / 2.610)<br>16384×1: <b>0.0029</b> (0.005 / 1.601)<br>16384×2: <b>0.0030</b> (0.006 / 1.857)<br>16384×4: <b>0.0014</b> (0.006 / 4.037)<br>16384×8: <b>0.0010</b> (0.005 / 5.400)<br>32768×1: <b>0.0337</b> (0.095 / 2.821)<br>32768×2: <b>0.0270</b> (0.090 / 3.335)<br>32768×4: <b>0.0225</b> (0.148 / 6.572)<br>32768×8: <b>0.0123</b> (0.153 / 12.409)<br>65536×1: <b>0.0387</b> (0.211 / 5.447)<br>65536×2: <b>0.0380</b> (0.215 / 5.658)<br>65536×4: <b>0.0144</b> (0.213 / 14.821)<br>65536×8: <b>0.0163</b> (0.226 / 13.863)<br>131072×1: <b>0.0329</b> (0.268 / 8.160)<br>131072×2: <b>0.0340</b> (0.287 / 8.429)<br>131072×4: <b>0.0296</b> (0.295 / 9.963)<br>131072×8: <b>0.0216</b> (0.274 / 12.680)</td></tr>
+<tr><td class="key"><code>vm1-s3/vram-dram/hipobj/WRITE/N</code></td><td>vram-dram</td><td>vm1-s3</td><td>none</td><td class="key"><code>vm1-s3/obj/hipobj/VRAM/WRITE/N</code> over <code>vm1-s3/obj/hipobj/DRAM/WRITE/N</code></td><td class="nowrap">unavailable: num blocked</td></tr>
+<tr><td class="key"><code>vm2-net/vram-dram/tcp/WRITE/N</code></td><td>vram-dram</td><td>vm2-net</td><td>10.2.0</td><td class="key"><code>vm2-net/ucx/tcp/VV/WRITE/N</code> over <code>vm2-net/ucx/tcp/DD/WRITE/N</code></td><td class="nowrap">4096×4: <b>0.0214</b> (0.000 / 0.012)<br>8192×4: <b>0.0268</b> (0.000 / 0.018)<br>16384×4: <b>0.0294</b> (0.001 / 0.029)<br>32768×4: <b>0.0262</b> (0.002 / 0.062)<br>65536×4: <b>0.0355</b> (0.002 / 0.068)<br>131072×4: <b>0.0604</b> (0.006 / 0.100)<br>262144×4: <b>0.0895</b> (0.010 / 0.110)<br>524288×4: <b>0.0980</b> (0.014 / 0.140)<br>1048576×4: <b>0.1040</b> (0.015 / 0.141)</td></tr>
+<tr><td class="key"><code>vm2-net/vram-dram/rc/WRITE/N-r</code></td><td>vram-dram</td><td>vm2-net</td><td>10.2.0</td><td class="key"><code>vm2-net/ucx/rc/VV/WRITE/N-r</code> over <code>vm2-net/ucx/rc/DD/WRITE/N-r</code></td><td class="nowrap">4096×4: <b>1.0605</b> (0.026 / 0.024)<br>8192×4: <b>0.8660</b> (0.043 / 0.049)<br>16384×4: <b>1.1775</b> (0.111 / 0.095)<br>32768×4: <b>1.0709</b> (0.198 / 0.185)<br>65536×4: <b>0.9935</b> (0.247 / 0.249)<br>131072×4: <b>0.9514</b> (0.555 / 0.583)<br>262144×4: <b>0.8683</b> (0.833 / 0.959)<br>524288×4: <b>1.1688</b> (1.327 / 1.136)<br>1048576×4: <b>1.1516</b> (1.016 / 0.882)</td></tr>
+<tr><td class="key"><code>vm2-net/rc-tcp/DD/WRITE/N</code></td><td>rc-tcp</td><td>vm2-net</td><td>10.2.0</td><td class="key"><code>vm2-net/ucx/rc/DD/WRITE/N-r</code> over <code>vm2-net/ucx/tcp/DD/WRITE/N</code></td><td class="nowrap">4096×4: <b>1.9813</b> (0.024 / 0.012)<br>8192×4: <b>2.7007</b> (0.049 / 0.018)<br>16384×4: <b>3.3162</b> (0.095 / 0.029)<br>32768×4: <b>3.0047</b> (0.185 / 0.062)<br>65536×4: <b>3.6723</b> (0.249 / 0.068)<br>131072×4: <b>5.8311</b> (0.583 / 0.100)<br>262144×4: <b>8.7084</b> (0.959 / 0.110)<br>524288×4: <b>8.1387</b> (1.136 / 0.140)<br>1048576×4: <b>6.2614</b> (0.882 / 0.141)<br>2097152×4: <b>5.5059</b> (0.774 / 0.141)</td></tr>
+<tr><td class="key"><code>vm2-net/rc-tcp/VV/WRITE/N</code></td><td>rc-tcp</td><td>vm2-net</td><td>10.2.0</td><td class="key"><code>vm2-net/ucx/rc/VV/WRITE/N-r</code> over <code>vm2-net/ucx/tcp/VV/WRITE/N</code></td><td class="nowrap">4096×4: <b>98.1226</b> (0.026 / 0.000)<br>8192×4: <b>87.3080</b> (0.043 / 0.000)<br>16384×4: <b>132.6925</b> (0.111 / 0.001)<br>32768×4: <b>122.8021</b> (0.198 / 0.002)<br>65536×4: <b>102.9176</b> (0.247 / 0.002)<br>131072×4: <b>91.8738</b> (0.555 / 0.006)<br>262144×4: <b>84.4975</b> (0.833 / 0.010)<br>524288×4: <b>97.0611</b> (1.327 / 0.014)<br>1048576×4: <b>69.3466</b> (1.016 / 0.015)</td></tr>
+</tbody>
+</table>
+</div>
+</details>
+<footer>
+<p>Collector: 0 rejected, 0 warnings, 0 required failures.</p>
+<p>Data of this run: <a href="../../data/bench/v1/night/20261215T170442Z/for-upstream-feat-rocm-wheels/49608264161.a1/runs.ndjson.gz">runs.ndjson.gz</a> · <a href="../../data/bench/v1/night/20261215T170442Z/for-upstream-feat-rocm-wheels/49608264161.a1/cases.ndjson.gz">cases.ndjson.gz</a> · <a href="../../data/bench/v1/night/20261215T170442Z/for-upstream-feat-rocm-wheels/49608264161.a1/samples.ndjson.gz">samples.ndjson.gz</a> · <a href="../../data/bench/v1/night/20261215T170442Z/for-upstream-feat-rocm-wheels/49608264161.a1/counters.ndjson.gz">counters.ndjson.gz</a> · <a href="../../data/bench/v1/night/20261215T170442Z/for-upstream-feat-rocm-wheels/49608264161.a1/tests.ndjson.gz">tests.ndjson.gz</a> · <a href="../../data/bench/v1/night/20261215T170442Z/for-upstream-feat-rocm-wheels/49608264161.a1/index.json">index.json</a> · <a href="../../data/bench/v1/matrix/871f198858d56a05d56ff701c0a5202286372a64d47825a6abd8f6ee32548a43.json">matrix</a> · <a href="../../data/bench/v1/manifest.json">manifest.json</a>.</p>
+<p><a href="https://github.com/ROCm/nixl/blob/main-amd/.ci/docs/amd-bench.md">How the bench programme works</a> · <a href="../index.html">all runs</a></p>
+</footer>
+</body>
+</html>
