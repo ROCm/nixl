@@ -2,6 +2,77 @@
  "schema": 1,
  "runs": [
   {
+   "stamp": "20261215T170442Z",
+   "run_id": 49597558315,
+   "upstream_main_sha": "e85691fe195880314055028c3a8119652927c84b",
+   "branches": [
+    {
+     "branch": "main",
+     "slug": "main",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "e85691fe195880314055028c3a8119652927c84b"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-nixlbench",
+     "slug": "for-upstream-feat-nvme-kv-nixlbench",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "062e2302c19042db3735d9d28ee9cd66e1308e5f"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-plugin",
+     "slug": "for-upstream-feat-nvme-kv-plugin",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "d10a52b55eb39be37e12777dbc76cea02e627d3f"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf",
+     "slug": "for-upstream-feat-posix-uring-dmabuf",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "100d6e63434c198062149a63e504fa3c99ecab21"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf-queue",
+     "slug": "for-upstream-feat-posix-uring-dmabuf-queue",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "bd78ea85792da688ed66b21a79811227e50f43fb"
+    },
+    {
+     "branch": "for-upstream/feat/rocm-wheels",
+     "slug": "for-upstream-feat-rocm-wheels",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261215",
+     "sha": "183d706a3caf6c2f957259a5a9badf0976c2a437"
+    },
+    {
+     "branch": "for-upstream/fix/libfabric-hip-nodiscard",
+     "slug": "for-upstream-fix-libfabric-hip-nodiscard",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "1d8f0493c54497c30386861ea4e9dbdce0c412e4"
+    },
+    {
+     "branch": "for-upstream/fix/rocm-import-without-torch",
+     "slug": "for-upstream-fix-rocm-import-without-torch",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "81520a8e5ec699b418eb4e55e81cdb6de5673167"
+    }
+   ]
+  },
+  {
    "stamp": "20261215T033443Z",
    "run_id": 49456059593,
    "upstream_main_sha": "e2b3f722cafe8bc858618ae6ecf85e574ff55203",
