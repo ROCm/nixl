@@ -54,6 +54,7 @@ JOB_SETS = {
     "vm1-fabric": ["hosts.guest.ssh_config=/t/cfg", "vars.gusli_blkdev=/dev/nvme1n2"],
     "vm1-pcie": ["hosts.guest.ssh_config=/t/cfg", "vars.gusli_blkdev=/dev/nvme0n2"],
     "vm1-pcie-kv": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n1"],
+    "vm1-fabric-kv": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n3"],
 }
 JOB_SETS_ARGS = [arg for item in JOB_SETS["vm1-local"] for arg in ("--set", item)]
 BASE_META: dict[str, Any] = {
@@ -956,7 +957,7 @@ class RealMatrixTest(Scratch):
         )
         named = [line for line in wheels.splitlines() if line and line[0] != "#"]
         self.assertEqual([built.base], named)
-        self.assertEqual(built.lanes, ("vm1-pcie-kv",))
+        self.assertEqual(built.lanes, ("vm1-pcie-kv", "vm1-fabric-kv"))
         matrix = lib.load_matrix(REAL_MATRIX)
         for name in built.lanes:
             self.assertEqual(matrix.lanes[name].status, "active")
@@ -1036,6 +1037,7 @@ class RealMatrixTest(Scratch):
             "vm1-fabric": {"gpu", "blkdev"},
             "vm1-pcie": {"gpu", "blkdev"},
             "vm1-pcie-kv": {"gpu"},
+            "vm1-fabric-kv": {"gpu"},
         }
         for lane, needs in withheld.items():
             out = self.tmp / f"{lane}.json"
@@ -1131,35 +1133,46 @@ class StackRenderTest(Scratch):
 
     def test_a_lane_of_the_integration_build_says_what_it_ran(self) -> None:
         features = "for-upstream/feat/kv,for-upstream/feat/kv-bench"
-        done = self.render(
-            "vm1-pcie-kv",
-            {
-                "env-set": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n1"],
-                "meta-set": [
-                    "nixlbench_sha256=" + "d" * 64,
-                    "baseline_sha=" + "b" * 40,
-                    "merge_tree=" + "e" * 40,
-                ],
-                "meta-set-list": [f"features={features}"],
-            },
-        )
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        env = run.load_env(self.tmp / "amd-bench" / "env.json")
-        self.assertEqual(env.vars["kv_dev"], "/dev/ng1n1")
-        meta = self.read_json(self.tmp / "amd-bench" / "run-meta.json")
-        self.assertEqual(meta["features"], features.split(","))
-        self.assertEqual(meta["nixlbench_sha256"], "d" * 64)
-        self.assertEqual(
-            (meta["baseline_sha"], meta["merge_tree"]), ("b" * 40, "e" * 40)
-        )
-        # The night's commit stays the one the records are published under.
-        self.assertEqual(meta["sha"], BASE_META["sha"])
         matrix = lib.load_matrix(REAL_MATRIX)
-        record = run.first_run_record(
-            meta, matrix, matrix.lanes["vm1-pcie-kv"], "nightly"
-        )
-        self.assertEqual(lib.validate_record(record, lib.load_schema()), [])
-        self.assertEqual(record["features"], features.split(","))
+        # On local PCIe and over the fabric: the device is the one thing the
+        # two jobs set differently.
+        for lane, node in (
+            ("vm1-pcie-kv", "/dev/ng1n1"),
+            ("vm1-fabric-kv", "/dev/ng1n3"),
+        ):
+            with self.subTest(lane=lane):
+                done = self.render(
+                    lane,
+                    {
+                        "env-set": [
+                            "hosts.guest.ssh_config=/t/cfg",
+                            f"vars.kv_dev={node}",
+                        ],
+                        "meta-set": [
+                            "nixlbench_sha256=" + "d" * 64,
+                            "baseline_sha=" + "b" * 40,
+                            "merge_tree=" + "e" * 40,
+                        ],
+                        "meta-set-list": [f"features={features}"],
+                    },
+                )
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                env = run.load_env(self.tmp / "amd-bench" / "env.json")
+                self.assertEqual(env.vars["kv_dev"], node)
+                meta = self.read_json(self.tmp / "amd-bench" / "run-meta.json")
+                self.assertEqual(meta["features"], features.split(","))
+                self.assertEqual(meta["nixlbench_sha256"], "d" * 64)
+                self.assertEqual(
+                    (meta["baseline_sha"], meta["merge_tree"]), ("b" * 40, "e" * 40)
+                )
+                # The night's commit stays the one the records are published
+                # under.
+                self.assertEqual(meta["sha"], BASE_META["sha"])
+                record = run.first_run_record(
+                    meta, matrix, matrix.lanes[lane], "nightly"
+                )
+                self.assertEqual(lib.validate_record(record, lib.load_schema()), [])
+                self.assertEqual(record["features"], features.split(","))
 
     def test_the_container_lane_and_a_missing_job_value(self) -> None:
         done = self.render(

@@ -37,7 +37,8 @@ PLAN_COUNTS = {
     "vm1-local": {"S": 29, "N": 6},
     "vm2-net": {"S": 26, "N": 4, "B": 1},
     "vm1-loop": {"S": 16, "N": 2},
-    "vm1-fabric": {"S": 21, "N": 4, "KV": 11},
+    "vm1-fabric": {"S": 21, "N": 4},
+    "vm1-fabric-kv": {"KV": 11},
 }
 # The experiment cases per lane and change; see "Experiments you can
 # dispatch" in .ci/docs/amd-bench.md.
@@ -64,9 +65,10 @@ LISTED = {
     "vm1-local": {"pr": 29, "nightly": 40},
     "vm2-net": {"pr": 0, "nightly": 36},
     "vm1-loop": {"pr": 0, "nightly": 21},
-    "vm1-fabric": {"pr": 0, "nightly": 39},
+    "vm1-fabric": {"pr": 0, "nightly": 28},
     "vm1-pcie": {"pr": 0, "nightly": 28},
     "vm1-pcie-kv": {"pr": 0, "nightly": 14},
+    "vm1-fabric-kv": {"pr": 0, "nightly": 14},
 }
 ACTIVE_LANES = (
     "bench-container",
@@ -76,7 +78,11 @@ ACTIVE_LANES = (
     "vm1-fabric",
     "vm1-pcie",
     "vm1-pcie-kv",
+    "vm1-fabric-kv",
 )
+# The lanes that run the nixlbench of the integration build, which is the one
+# that has the NVME_KV backend.
+KV_LANES = ("vm1-pcie-kv", "vm1-fabric-kv")
 PR_LANES = ("bench-container", "vm1-local")
 # What a lane job sets in its env template, and never a value of its own.
 JOB = "@job"
@@ -115,6 +121,10 @@ TEMPLATES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset(("gpu",)),
         frozenset(("hosts.guest.ssh_config", "vars.kv_dev")),
     ),
+    "gha-kvm-vm1-nvmeof-kv": (
+        frozenset(("gpu",)),
+        frozenset(("hosts.guest.ssh_config", "vars.kv_dev")),
+    ),
 }
 # Per VM env class: the names its guests have in the SSH configuration the lane
 # job writes ('amd_bench_stack.sh ssh'), whatever qemu-tool calls the guests.
@@ -125,6 +135,7 @@ GUEST_ALIASES = {
     "gha-kvm-vm1-nvmeof": {"guest"},
     "gha-kvm-vm1-spdk": {"guest"},
     "gha-kvm-vm1-spdk-kv": {"guest"},
+    "gha-kvm-vm1-nvmeof-kv": {"guest"},
 }
 # A ROCm install path or release, as in "/opt/rocm", "ROCM_PATH", "core-10.2",
 # "ROCm 10.2", "rocm10_2" and "rocm-10.2.0".
@@ -389,15 +400,24 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(dict(families), LBA_STD)
         for name in ("vm1-fabric", "vm1-pcie"):
             self.assertEqual(storage(name), local, name)
-        # KV-STD: beside the storage set over the fabric, where one boot has
-        # both kinds of namespace, and in a lane of its own on local PCIe.
-        for name in ("vm1-fabric", "vm1-pcie-kv"):
-            kv = [c for c in self.matrix.lanes[name].cases if c.backend == "NVME_KV"]
-            self.assertEqual(len(kv), KV_STD, name)
+
+        # KV-STD: in a lane of its own on local PCIe and over the fabric, the
+        # same workloads with the same parameters, and nowhere else.
+        def key_value(lane: str) -> dict[str, str]:
+            return {
+                case.workload_key: lib.params_sha(
+                    case, self.matrix.profiles[case.profile]
+                )
+                for case in self.matrix.lanes[lane].cases
+            }
+
+        for name in KV_LANES:
+            cases = self.matrix.lanes[name].cases
+            self.assertEqual({c.backend for c in cases}, {"NVME_KV"}, name)
+            self.assertEqual(len(cases), KV_STD, name)
+            self.assertEqual(key_value(name), key_value(KV_LANES[0]), name)
         self.assertEqual(
-            {c.workload_key for c in self.matrix.lanes["vm1-fabric"].cases}
-            >= {c.workload_key for c in self.matrix.lanes["vm1-pcie-kv"].cases},
-            True,
+            {c.lane for c in self.cases() if c.backend == "NVME_KV"}, set(KV_LANES)
         )
 
     def test_the_active_storage_lanes_declare_the_same_storage_pairs(self) -> None:
@@ -425,14 +445,14 @@ class MatrixTest(unittest.TestCase):
                     if lane.status == "blocked":
                         self.assertEqual(case.status, "blocked")
 
-    def test_only_the_seven_lanes_are_active(self) -> None:
+    def test_only_the_eight_lanes_are_active(self) -> None:
         active = [
             lane.name for lane in self.matrix.lanes.values() if lane.status == "active"
         ]
         self.assertEqual(sorted(active), sorted(ACTIVE_LANES))
         for case in self.cases():
             # NVME_KV runs where the lane has the integration build.
-            kv = case.backend == "NVME_KV" and case.lane != "vm1-pcie-kv"
+            kv = case.backend == "NVME_KV" and case.lane not in KV_LANES
             if case.backend == "LIBFABRIC" or kv:
                 self.assertEqual(case.status, "blocked", case.case_key)
 

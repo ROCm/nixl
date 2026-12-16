@@ -32,6 +32,10 @@
 #   nvmeof IFACE ADDRESS NQN LLADDR FS-GEOMETRY RAW-GEOMETRY KV-NSID
 #                       vm1-fabric: connect to the NVMe-oF target and prepare
 #                       its namespaces; a geometry is NSID:LBA-BYTES:BYTES
+#   kv-nvmeof IFACE ADDRESS NQN LLADDR KV-NSID
+#                       vm1-fabric-kv: connect to the same target and find its
+#                       Key Value namespace; the block namespaces are left
+#                       alone
 #   nvmeof-down NQN     unmount and disconnect, as far as that goes
 #   install PYTHON UV   a venv with the wheels in ~/amd-bench/wheels
 #   install-bundle X.Y user|root
@@ -65,6 +69,8 @@ ONE_TIB=1099511627776
 # nixlbench's GUSLI READ checks 0xaa from its default offset of 1 MiB on.
 SEED_MIB=32
 RDMA_NAME=ernic0
+# The namespaces the fabric lanes' backend string gives the target.
+NVMEOF_NAMESPACES=3
 
 # soname and the Ubuntu 24.04 and 26.04 package that carries it.
 LIBRARIES='libgflags.so.2.2 libgflags2.2
@@ -670,17 +676,17 @@ fabric_guard() {
   echo "${dev}: nsid ${nsid}, ${lba}-byte blocks, ${bytes} bytes, behind the rdma controller of ${nqn} alone"
 }
 
-cmd_nvmeof() {
-  local iface=$1 ip=$2 nqn=$3 lladdr=$4 fs_geom=$5 raw_geom=$6 kv_nsid=$7
-  local fs_nsid fs_lba fs_bytes raw_nsid raw_lba raw_bytes
-  local c ctrl address count d nsid generic why
+# Connects to the target over nvme-rdma and finds its one controller and its
+# namespaces. Leaves the controller's name in FABRIC_CTRL and, for each
+# namespace id, the name of its device in FABRIC_NS. A controller that is not
+# the target's alone, or that does not have the namespaces of the backend
+# string, fails the lane.
+fabric_attach() {
+  local iface=$1 ip=$2 nqn=$3 lladdr=$4
+  local c ctrl address count d nsid
   local -a ctrls=()
-  local -A blk_of=()
-  IFS=: read -r fs_nsid fs_lba fs_bytes <<< "$fs_geom"
-  IFS=: read -r raw_nsid raw_lba raw_bytes <<< "$raw_geom"
-  for d in "$fs_nsid" "$fs_lba" "$fs_bytes" "$raw_nsid" "$raw_lba" "$raw_bytes" "$kv_nsid"; do
-    [[ "$d" =~ ^[0-9]+$ ]] || usage "a geometry is NSID:LBA-BYTES:BYTES"
-  done
+  FABRIC_CTRL=""
+  declare -gA FABRIC_NS=()
 
   # -a, or the second name is taken as a parameter of the first.
   root modprobe -a nvme-fabrics nvme-rdma
@@ -722,25 +728,41 @@ cmd_nvmeof() {
     for d in "$ctrl"/nvme*n*; do
       if [ -e "$d/nsid" ]; then count=$((count + 1)); fi
     done
-    if [ "$count" -ge 3 ]; then break; fi
+    if [ "$count" -ge "$NVMEOF_NAMESPACES" ]; then break; fi
     sleep 2
   done
-  if [ "$count" -ne 3 ]; then
-    echo "::error::${ctrl##*/} has ${count} namespaces, not the 3 the backend string defines"
+  if [ "$count" -ne "$NVMEOF_NAMESPACES" ]; then
+    echo "::error::${ctrl##*/} has ${count} namespaces, not the ${NVMEOF_NAMESPACES} the backend string defines"
     exit 1
   fi
   # Names do not follow namespace ids, so each is looked up.
   for d in "$ctrl"/nvme*n*; do
     [ -e "$d/nsid" ] || continue
     nsid=$(cat "$d/nsid")
-    blk_of[$nsid]=$(sed -E 's/c[0-9]+n/n/' <<< "${d##*/}")
-    echo "nsid ${nsid} is ${blk_of[$nsid]}"
+    FABRIC_NS[$nsid]=$(sed -E 's/c[0-9]+n/n/' <<< "${d##*/}")
+    echo "nsid ${nsid} is ${FABRIC_NS[$nsid]}"
   done
+  FABRIC_CTRL=${ctrl##*/}
+}
+
+cmd_nvmeof() {
+  local iface=$1 ip=$2 nqn=$3 lladdr=$4 fs_geom=$5 raw_geom=$6 kv_nsid=$7
+  local fs_nsid fs_lba fs_bytes raw_nsid raw_lba raw_bytes
+  local d nsid generic why
+  local -A blk_of=()
+  IFS=: read -r fs_nsid fs_lba fs_bytes <<< "$fs_geom"
+  IFS=: read -r raw_nsid raw_lba raw_bytes <<< "$raw_geom"
+  for d in "$fs_nsid" "$fs_lba" "$fs_bytes" "$raw_nsid" "$raw_lba" "$raw_bytes" "$kv_nsid"; do
+    [[ "$d" =~ ^[0-9]+$ ]] || usage "a geometry is NSID:LBA-BYTES:BYTES"
+  done
+
+  fabric_attach "$iface" "$ip" "$nqn" "$lladdr"
   for nsid in "$fs_nsid" "$raw_nsid" "$kv_nsid"; do
-    if [ -z "${blk_of[$nsid]:-}" ]; then
-      echo "::error::${ctrl##*/} has no namespace ${nsid}"
+    if [ -z "${FABRIC_NS[$nsid]:-}" ]; then
+      echo "::error::${FABRIC_CTRL} has no namespace ${nsid}"
       exit 1
     fi
+    blk_of[$nsid]=${FABRIC_NS[$nsid]}
   done
 
   if ! why=$(fabric_guard "${blk_of[$fs_nsid]}" "$fs_nsid" "$fs_lba" "$fs_bytes" "$nqn"); then
@@ -772,9 +794,35 @@ cmd_nvmeof() {
   root nvme list || true
 }
 
+# The Key Value namespace of the same target, and nothing else: the block
+# namespaces beside it are neither opened nor written. As in kv-spdk the node
+# stays root's, which is whom the kernel takes the plugin's commands from.
+cmd_kv_nvmeof() {
+  local iface=$1 ip=$2 nqn=$3 lladdr=$4 kv_nsid=$5 name generic
+  [[ "$kv_nsid" =~ ^[0-9]+$ ]] || usage "kv-nvmeof wants the namespace id of the Key Value namespace"
+
+  fabric_attach "$iface" "$ip" "$nqn" "$lladdr"
+  name=${FABRIC_NS[$kv_nsid]:-}
+  if [ -z "$name" ]; then
+    echo "::error::${FABRIC_CTRL} has no namespace ${kv_nsid}"
+    exit 1
+  fi
+  generic="/dev/ng${name#nvme}"
+  if [ ! -c "$generic" ] || [ -b "/dev/${name}" ]; then
+    echo "::error::${generic} is not the generic device of a namespace without a block device"
+    exit 1
+  fi
+  root dmesg | grep "nvme ${FABRIC_CTRL}: block device" | tail -n 1 || true
+
+  root mkdir -p "${KV_LINK%/*}"
+  root ln -sfn "$generic" "$KV_LINK"
+  out KV_NODE "$generic"
+  root nvme list || true
+}
+
 cmd_nvmeof_down() {
   local nqn=$1
-  root umount "$FS_MOUNT" || true
+  if mountpoint -q "$FS_MOUNT"; then root umount "$FS_MOUNT" || true; fi
   root timeout 60 nvme disconnect -n "$nqn" || true
 }
 
@@ -1071,6 +1119,7 @@ main() {
     blkdev:1) cmd_blkdev "$@" ;;
     blkdev-access:1) cmd_blkdev_access "$@" ;;
     nvmeof:7) cmd_nvmeof "$@" ;;
+    kv-nvmeof:5) cmd_kv_nvmeof "$@" ;;
     nvmeof-down:1) cmd_nvmeof_down "$@" ;;
     install:2) cmd_install "$@" ;;
     install-bundle:2) cmd_install_bundle "$@" ;;

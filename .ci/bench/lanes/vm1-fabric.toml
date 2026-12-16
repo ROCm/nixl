@@ -9,15 +9,16 @@ timing_trust = "emulated"
 topology = "single"
 status = "active"
 aa_case = "vm1-fabric/posix/AIO/buffered/WRITE/N"
-description = "One rocjitsu guest and the rocm-ernic NVMe-over-Fabrics target: storage and Key Value over nvme-rdma"
+description = "One rocjitsu guest and the rocm-ernic NVMe-over-Fabrics target: storage over nvme-rdma"
 
 # The job selects the rocm-ernic nvmeof backend with a compose override and
 # connects to it with nvme-rdma. The target has three namespaces: nsid 1
 # (1 GiB, 4096-byte blocks) holds the ext4 file system of the POSIX and AIS
 # cases, nsid 2 (64 MiB, 512-byte blocks) is the raw device of the GUSLI
-# cases, and nsid 3 is the Key Value one. The Key Value cases wait for their
-# plugin; until then the environment only checks, once, that the namespace
-# has its generic node.
+# cases, and nsid 3 is the Key Value one. The Key Value cases are the lane
+# vm1-fabric-kv, which boots the same stack for the nixlbench of the
+# integration build; here the environment only checks, once, that the
+# namespace has its generic node.
 
 [defaults]
 tier = "nightly"
@@ -189,44 +190,6 @@ key = "vm1-fabric/direct-buffered/POSIXAIO/READ/S"
 kind = "direct-buffered"
 num = "vm1-fabric/posix/POSIXAIO/direct/READ/S"
 den = "vm1-fabric/posix/POSIXAIO/buffered/READ/S"
-
-# KV-STD. The NVME_KV backend, the flag that names its device and the data
-# check these profiles ask for all come with the plugin, so the flags here
-# are not yet the whole command line.
-[[case]]
-key = "vm1-fabric/kv/{init_mem}/WRITE/KV-W"
-workload = "kv/{init_mem}/WRITE/KV-W"
-profile = "KV-W"
-backend = "NVME_KV"
-tgt_mem = "KV"
-op = "WRITE"
-status = "blocked"
-blocked_by = ["W16"]
-[case.axes]
-init_mem = ["DRAM", "VRAM"]
-
-[[case]]
-key = "vm1-fabric/kv/{init_mem}/READ/KV-R-{size}"
-workload = "kv/{init_mem}/READ/KV-R-{size}"
-profile = "KV-R-{size}"
-backend = "NVME_KV"
-tgt_mem = "KV"
-op = "READ"
-status = "blocked"
-blocked_by = ["W16"]
-[case.axes]
-init_mem = ["DRAM", "VRAM"]
-size = [4096, 16384, 65536, 131072]
-
-[[case]]
-key = "vm1-fabric/kv/DRAM/QUERY/KV-R-4096"
-workload = "kv/DRAM/QUERY/KV-R-4096"
-profile = "KV-R-4096"
-backend = "NVME_KV"
-tgt_mem = "KV"
-op = "QUERY"
-status = "blocked"
-blocked_by = ["W16"]
 
 # Experiments, see "Experiments you can dispatch" in .ci/docs/amd-bench.md.
 # The cases under x-vram are in the weekly tier, which no schedule runs. Each

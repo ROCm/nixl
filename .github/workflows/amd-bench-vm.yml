@@ -7,8 +7,9 @@ name: AMD Bench - VM Lane
 # guest, two spare NVMe drives), vm2-net (two guests on the emulated NICs'
 # mesh), vm1-loop (one guest, the NIC's loopback backend), vm1-fabric (one
 # guest, the NIC's NVMe-over-Fabrics target), vm1-pcie (one guest, an NVMe
-# controller SPDK serves on its PCI bus) or vm1-pcie-kv (the same with a Key
-# Value namespace). The runner,
+# controller SPDK serves on its PCI bus), vm1-pcie-kv (the same with a Key
+# Value namespace) or vm1-fabric-kv (the stack of vm1-fabric, for the Key
+# Value namespace of its target). The runner,
 # .ci/scripts/amd_bench_run.py, stays on the hosted runner and reaches the
 # guests over ssh. The records and the diagnostics are uploaded as artifacts;
 # nothing is published. See .ci/docs/amd-bench.md.
@@ -69,7 +70,7 @@ on:
         required: true
         type: string
       lane:
-        description: The lane to run, one of vm1-local, vm2-net, vm1-loop, vm1-fabric, vm1-pcie and vm1-pcie-kv.
+        description: The lane to run, one of vm1-local, vm2-net, vm1-loop, vm1-fabric, vm1-pcie, vm1-pcie-kv and vm1-fabric-kv.
         required: true
         type: string
       bundle-artifact:
@@ -173,8 +174,8 @@ jobs:
           || fail "the runner's python3 is older than 3.11, which amd_bench_run.py needs"
         # A rejected value is never echoed.
         case "$LANE" in
-          vm1-local|vm2-net|vm1-loop|vm1-fabric|vm1-pcie|vm1-pcie-kv) ;;
-          *) fail "lane must be vm1-local, vm2-net, vm1-loop, vm1-fabric, vm1-pcie or vm1-pcie-kv" ;;
+          vm1-local|vm2-net|vm1-loop|vm1-fabric|vm1-pcie|vm1-pcie-kv|vm1-fabric-kv) ;;
+          *) fail "lane must be vm1-local, vm2-net, vm1-loop, vm1-fabric, vm1-pcie, vm1-pcie-kv or vm1-fabric-kv" ;;
         esac
         [[ "$BUNDLE_ARTIFACT" =~ ^[A-Za-z0-9._-]*$ ]] \
           || fail "bundle-artifact may hold letters, digits, dots, underscores and dashes only"
@@ -375,11 +376,11 @@ jobs:
     # by itself, replaces that command and the mesh's health check for the one
     # NIC server of a one-guest stack with no TAP.
     - name: Select the NIC backend
-      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric'
+      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric' || inputs.lane == 'vm1-fabric-kv'
       run: bash .ci/scripts/amd_bench_stack.sh override
 
     - name: Check the pinned NIC server image takes the backend
-      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric'
+      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric' || inputs.lane == 'vm1-fabric-kv'
       run: bash .ci/scripts/amd_bench_stack.sh ernic-image
 
     # Under the lane's layers is the rocm-golden fleet of the pinned
@@ -408,11 +409,11 @@ jobs:
       run: bash .ci/scripts/amd_bench_stack.sh fleet-check
 
     - name: Check how compose merged the override
-      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric'
+      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric' || inputs.lane == 'vm1-fabric-kv'
       run: bash .ci/scripts/amd_bench_stack.sh compose-merge
 
     - name: Check the backend took effect
-      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric'
+      if: inputs.lane == 'vm1-loop' || inputs.lane == 'vm1-fabric' || inputs.lane == 'vm1-fabric-kv'
       run: bash .ci/scripts/amd_bench_stack.sh backend-check
 
     # The fifth image, which only these lanes' fleets have.
@@ -481,7 +482,7 @@ jobs:
       run: bash .ci/scripts/amd_bench_stack.sh diagnostics || true
 
     - name: Disconnect from the NVMe-oF target
-      if: always() && inputs.lane == 'vm1-fabric'
+      if: always() && (inputs.lane == 'vm1-fabric' || inputs.lane == 'vm1-fabric-kv')
       run: bash .ci/scripts/amd_bench_stack.sh fabric-down || true
 
     # Before the stack is taken down, so that no teardown can cost them.
