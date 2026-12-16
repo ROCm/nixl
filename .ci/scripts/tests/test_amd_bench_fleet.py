@@ -46,10 +46,11 @@ VM_LANES = {
     "vm1-fabric": (1, "fleet-overlay-backends.xml"),
     "vm1-pcie": (1, "fleet-overlay-bench-pcie.xml"),
     "vm1-pcie-kv": (1, "fleet-overlay-nvme-kv.xml"),
+    "vm1-fabric-kv": (1, "fleet-overlay-backends.xml"),
 }
 # The lanes whose guest has an NVMe controller that SPDK serves.
 SPDK_LANES = ("vm1-pcie", "vm1-pcie-kv")
-FABRIC_LANES = ("vm1-loop", "vm1-fabric")
+FABRIC_LANES = ("vm1-loop", "vm1-fabric", "vm1-fabric-kv")
 # The overlay each rocjitsu wheel test lays over the common one.
 WHEEL_TESTS = {
     "rocm-wheels-rocjitsu.yml": "fleet-overlay.xml",
@@ -958,6 +959,42 @@ class WorkflowTextTest(unittest.TestCase):
             self.assertEqual(len(pins), 1, found)
             # A commit and the release it is, not a tag or a branch.
             self.assertRegex(pins.pop(), r"^[0-9a-f]{40} # v[0-9.]+$")
+
+    def test_the_fabric_lanes_select_the_backend_and_the_nvmeof_ones_disconnect(
+        self,
+    ) -> None:
+        text = (WORKFLOWS / "amd-bench-vm.yml").read_text(encoding="utf-8")
+
+        def lanes_of(subcommand: str) -> set[str]:
+            found = re.findall(
+                r"(?m)^      if: (.+)\n      run: bash \.ci/scripts/"
+                rf"amd_bench_stack\.sh {subcommand}\b",
+                text,
+            )
+            self.assertEqual(len(found), 1, subcommand)
+            return set(re.findall(r"inputs\.lane == '([a-z0-9-]+)'", found[0]))
+
+        for subcommand in ("override", "ernic-image", "compose-merge", "backend-check"):
+            self.assertEqual(lanes_of(subcommand), set(FABRIC_LANES), subcommand)
+        # The lanes whose NIC server is the NVMe-over-Fabrics target: the stack
+        # script gives them one backend string, and the others none of it.
+        stack = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")
+        nvmeof = set(
+            re.findall(
+                r"(?m)^  ([a-z0-9-]+)\)\n(?:    .*\n)*?    ERNIC_BACKEND=\$NVMEOF_BACKEND$",
+                stack,
+            )
+        )
+        self.assertEqual(nvmeof, {"vm1-fabric", "vm1-fabric-kv"})
+        self.assertEqual(lanes_of("fabric-down"), nvmeof)
+
+    def test_every_guest_subcommand_the_stack_script_sends_exists(self) -> None:
+        stack = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")
+        guest = (SCRIPTS / "amd_bench_guest.sh").read_text(encoding="utf-8")
+        have = set(re.findall(r"(?m)^    ([a-z-]+):[0-9|a-z:]+\) cmd_", guest))
+        sent = set(re.findall(r'guest_run "?\$?[A-Za-z0-9_]+"? \S+ ([a-z-]+)\b', stack))
+        self.assertLessEqual({"nvmeof", "kv-nvmeof", "kv-spdk", "install-bundle"}, sent)
+        self.assertLessEqual(sent, have)
 
     def test_every_subcommand_a_workflow_runs_exists(self) -> None:
         script = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")

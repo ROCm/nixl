@@ -3,8 +3,8 @@
 SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 
-qemu-tool fleet overlay for the vm1-loop and vm1-fabric lanes of
-.github/workflows/amd-bench-vm.yml and the ernic-backend job of
+qemu-tool fleet overlay for the vm1-loop, vm1-fabric and vm1-fabric-kv lanes
+of .github/workflows/amd-bench-vm.yml and the ernic-backend job of
 amd-bench-probe.yml, layered over fleet-overlay-common.xml, which names the
 images. It gives the fleet its shape and nothing else: one guest, no TAP and
 no P4. The jobs replace the NIC server's command with a compose override,

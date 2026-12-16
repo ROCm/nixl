@@ -73,6 +73,7 @@ LANES = (
     "vm1-fabric",
     "vm1-pcie",
     "vm1-pcie-kv",
+    "vm1-fabric-kv",
 )
 CONTAINER_LANE = "bench-container"
 # What .ci/bench/integration.toml may hold. Its lanes run a nixlbench built

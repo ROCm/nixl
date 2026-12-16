@@ -5,9 +5,9 @@
 # the NVME_KV plugin and its tests, and nixlbench with the NVME_KV backend,
 # against ROCm. The integration job of amd-nightly-bench.yml builds the same
 # from the wheels branch with that branch's commits applied, for the
-# vm1-pcie-kv bench lane, which runs the nixlbench of it. Like Dockerfile.tests it is not upstream's, and the build
-# context is the source tree of the branch that has the plugin, not the tree
-# this file is in:
+# vm1-pcie-kv and vm1-fabric-kv bench lanes, which run the nixlbench of it.
+# Like Dockerfile.tests it is not upstream's, and the build context is the
+# source tree of the branch that has the plugin, not the tree this file is in:
 #
 #   docker build --build-arg ROCM_VERSION=10.2.0 --target package \
 #       -t nixl-nvme-kv -f contrib/Dockerfile.nvme-kv <tree of the branch>

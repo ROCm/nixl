@@ -36,7 +36,8 @@
 #   diagnostics    collect logs and state; never fails
 #   spdk-check     the SPDK lanes: check the SPDK server's image and record
 #                  what it serves
-#   fabric-down    vm1-fabric: unmount and disconnect; never fails
+#   fabric-down    vm1-fabric and vm1-fabric-kv: unmount and disconnect; never
+#                  fails
 #
 # The steps select the NIC backend as amd-bench-probe.yml does; change them
 # together.
@@ -123,6 +124,14 @@ case "$LANE" in
     OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-backends.xml)
     GUESTS=(guest)
     ERNIC_BACKEND=$NVMEOF_BACKEND
+    ;;
+  vm1-fabric-kv)
+    # The stack and the target of vm1-fabric; the lane uses its Key Value
+    # namespace alone, as root, for the reason given at vm1-pcie-kv.
+    OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-backends.xml)
+    GUESTS=(guest)
+    ERNIC_BACKEND=$NVMEOF_BACKEND
+    BUNDLE_AS=root
     ;;
   vm1-pcie)
     OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-bench-pcie.xml)
@@ -825,12 +834,28 @@ prepare_fabric() {
   raw_device nvmeof.txt
 }
 
+# The connect and the controller are those of prepare_fabric. Nothing is
+# formatted or seeded: the two block namespaces are vm1-fabric's.
+prepare_fabric_kv() {
+  local node
+  bring_nic guest "$ERNIC_MAC" "${ERNIC_SUBNET}.11"
+  guest_run guest kv-nvmeof.txt kv-nvmeof "$IFACE" "$ERNIC_PEER_IP" "$NVMEOF_NQN" \
+    "$NVMEOF_NEIGH_MAC" "$NVMEOF_KV_NSID" \
+    || die "the Key Value namespace of the NVMe-oF target could not be found"
+  node=$(guest_value kv-nvmeof.txt KV_NODE)
+  [[ "$node" =~ ^/dev/ng[0-9]+n[0-9]+$ ]] \
+    || die "the guest did not name the Key Value namespace's device"
+  env_set vars.kv_dev "$node"
+  echo "the Key Value namespace is ${node}"
+}
+
 cmd_prepare() {
   case "$LANE" in
     vm1-local) prepare_local ;;
     vm2-net) prepare_net ;;
     vm1-loop) prepare_loop ;;
     vm1-fabric) prepare_fabric ;;
+    vm1-fabric-kv) prepare_fabric_kv ;;
     vm1-pcie) prepare_pcie ;;
     vm1-pcie-kv) prepare_pcie_kv ;;
     *) die "the lane ${LANE} has no guest to prepare" ;;
