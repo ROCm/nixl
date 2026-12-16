@@ -1041,6 +1041,11 @@ def cmd_fleet_pins(args: argparse.Namespace) -> int:
     return 0
 
 
+def image_of(ref: str) -> str:
+    """What a reference names whichever registry serves it: 'name:tag'."""
+    return ref.rpartition("/")[2]
+
+
 def cmd_fleet_base_check(args: argparse.Namespace) -> int:
     base = [read_layer(args.base)]
     overlays = [read_layer(path) for path in args.overlay]
@@ -1056,9 +1061,15 @@ def cmd_fleet_base_check(args: argparse.Namespace) -> int:
         if pinned is None or named is None:
             continue
         found = PINNED_RE.fullmatch(pinned)
+        bare = found.group(1) if found else pinned
         # A base file that names the digest as well must name the same one.
-        if named in (pinned, found.group(1) if found else pinned):
+        if named in (pinned, bare):
             same.append(f"{name}: {named}")
+        # The same image from another registry: a mirror keeps the name, the
+        # tag and the digest, so only what is before the name may differ.
+        elif image_of(named) in (image_of(pinned), image_of(bare)):
+            where = bare.rpartition("/")[0] or "the default registry"
+            same.append(f"{name}: {named}, pinned at {where}")
         else:
             problems.append(
                 f"<{name}>: the overlays pin '{clean(pinned)}' but the base "

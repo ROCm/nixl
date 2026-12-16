@@ -15,11 +15,13 @@ rocm-wheels-rocjitsu.yml and rocm-wheels-rocjitsu-2vm.yml.
        pair; the guest is that file's guest, ROCm 10.2. The bench and probe
        jobs fail after the boot when a tag here differs from the one in that
        file, so move these, QEMU_MINIMAL_REF and the action pin together, in
-       all four workflows. -->
-  <qemu-ref>docker.io/sbates130272/batesste-ci-images-ubuntu-qemu-libvfio-user-sbates-fork:20261112.gdca6903-qemu.4cb9698-vfu.3719c3a@sha256:f7e61be3f29c82aeac60b8fa3f88ac3c434ab0f19a79bd144cb87ed9054aca03</qemu-ref>
-  <ernic-ref>docker.io/sbates130272/batesste-ci-images-ubuntu-rocm-ernic-sbates-fork:20261112.gdca6903-ernic.90434a2-vfu.3719c3a@sha256:7473e631b3237707cc0d0ce635b5dff5e601dc175591f2ceafa84a3c5a85df16</ernic-ref>
-  <rocjitsu-ref>docker.io/sbates130272/batesste-ci-images-ubuntu-rocm-rocjitsu:20261112.gdca6903-rocjitsu.50be05a@sha256:1e005700d1a3d030581969489fe42adbffedb461b7f2a4e44cc2b973c3bad3d6</rocjitsu-ref>
-  <backing-ref>docker.io/sbates130272/qemu-tool-rocm-golden:20261119.g2aea67d@sha256:14b3785bee88a224f3930be1b091c1a8e594c53c90954ad83fbeaf119a103396</backing-ref>
+       all four workflows. That file names them at docker.io; they are taken
+       from ghcr.io, where each is published under the same name, tag and
+       digest, so that no job depends on Docker Hub for them. -->
+  <qemu-ref>ghcr.io/sbates130272/batesste-ci-images-ubuntu-qemu-libvfio-user-peer-mmio:20261209.gf1eefd7-qemu.9ff9d82-vfu.9d0916c@sha256:11ca177eb5c550fff221678cb029ca056e88131c8cf70693e801fe2e310ef3e0</qemu-ref>
+  <ernic-ref>ghcr.io/sbates130272/batesste-ci-images-ubuntu-rocm-ernic:20261209.gf1eefd7-ernic.2bf1d19-vfu.9d0916c@sha256:cea4d56ce2a96400863ae7d9654918e851bec18d5e58fe032b7f17631d48d9dc</ernic-ref>
+  <rocjitsu-ref>ghcr.io/sbates130272/batesste-ci-images-ubuntu-rocm-rocjitsu:20261209.gf1eefd7-rocjitsu.c1beef0@sha256:9a02c367c2e1176b0ce198d1241fcfaf5f88110e47d47dead25d777a3d794148</rocjitsu-ref>
+  <backing-ref>ghcr.io/sbates130272/qemu-tool-qcow-images:rocm-golden-20261215.g22926c9@sha256:6f3e4fd0a4dd0312f7dddd9b95b3904a671ffc5a32d23b88619f272a02e14bfc</backing-ref>
   <!-- Above the emulated GPU's own address range: its VRAM is 432 GB, and
        with the default 40 bits the guest's upper RAM and the GPU's 256 GB BAR
        sit at guest-physical addresses inside that range. The C++ unit tests
@@ -30,8 +32,9 @@ rocm-wheels-rocjitsu.yml and rocm-wheels-rocjitsu-2vm.yml.
   <vm-pci-hole64-size>1024G</vm-pci-hole64-size>
   <!-- No job uses an SDXI device, so its server image is not pulled. -->
   <sdxi-per-vm>0</sdxi-per-vm>
-  <!-- The base file points every NVMe at the GPU's memory. Off, so the jobs
-       measure and test what they did before the base file did that; turning
-       it on is a change of its own. -->
+  <!-- The QEMU pinned above has no property that points an NVMe drive at
+       the GPU's memory, and the base file no longer asks for one. Kept off
+       here, so that a base file that asks again changes no job by itself;
+       turning it on is a change of its own. -->
   <vm-nvme-vram>false</vm-nvme-vram>
 </fleet>

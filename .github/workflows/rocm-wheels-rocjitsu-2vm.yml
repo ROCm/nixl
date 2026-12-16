@@ -36,7 +36,7 @@ name: ROCm Wheels - rocjitsu Two-Guest Test
 #   - The runner's Ubuntu archive, for a host package the action finds missing,
 #     and github.com/oras-project/oras releases for oras, which the action
 #     checks against its sha256.
-#   - The Docker Hub images under docker.io/sbates130272 that
+#   - The images under ghcr.io/sbates130272 that
 #     .ci/rocjitsu/fleet-overlay-common.xml pins by digest: QEMU, the device
 #     servers and the guest disk.
 #   - docker.io/library/alpine:3.20 and Alpine's package mirror: qemu-tool
@@ -109,7 +109,7 @@ env:
   # qemu-tool-action pin in the steps and the four image refs of
   # .ci/rocjitsu/fleet-overlay-common.xml, here and in the other three
   # workflows that boot guests.
-  QEMU_MINIMAL_REF: 992b812f7391058ff411c2861547de2d57f3d6ba # v3.0.0
+  QEMU_MINIMAL_REF: ecc068379e17b666c71d675f243d72066f8d61b5 # v4.0.0
   # Under the directory the action creates for the runner's user. The compose
   # project is the stack directory's basename.
   STACK_DIR: /var/lib/qemu-tool/stacks/nixl-rocjitsu-2vm
@@ -260,7 +260,7 @@ jobs:
       if: ${{ !contains(steps.*.outcome, 'failure') }}
       continue-on-error: ${{ inputs.allow-failure }}
       timeout-minutes: 25
-      uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+      uses: sbates130272/qemu-tool-action@4c7e1526645350846c299197082643eba4cde2a7 # v2.4.0
       with:
         qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
         stack-dir: ${{ env.STACK_DIR }}

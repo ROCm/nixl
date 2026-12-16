@@ -478,12 +478,18 @@ cmd_spdk_check() {
   ref=$VALUE
   [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]] \
     || die "the lane's overlays (${OVERLAYS[*]}) do not pin <spdk-image> by digest"
-  # The tags say which libvfio-user each was built against.
+  # The server must be built against the libvfio-user QEMU is. A tag that
+  # names its libvfio-user says so; one that does not must be of the same
+  # build of the CI images as QEMU's, which is what its tag begins with.
   overlay_value qemu-ref
   qemu=$VALUE
   vfu() { printf '%s\n' "${1%@*}" | sed -n 's/.*-\(vfu\.[0-9a-f]*\)$/\1/p'; }
-  if [ -z "$(vfu "$ref")" ] || [ "$(vfu "$ref")" != "$(vfu "$qemu")" ]; then
-    die "the SPDK image is built against libvfio-user '$(vfu "$ref")' and QEMU against '$(vfu "$qemu")'"
+  build() { local tag=${1%@*}; tag=${tag##*:}; printf '%s\n' "${tag%%-*}"; }
+  if [ -n "$(vfu "$ref")" ]; then
+    [ "$(vfu "$ref")" = "$(vfu "$qemu")" ] \
+      || die "the SPDK image is built against libvfio-user '$(vfu "$ref")' and QEMU against '$(vfu "$qemu")'"
+  elif [ -z "$(build "$ref")" ] || [ "$(build "$ref")" != "$(build "$qemu")" ]; then
+    die "the SPDK image is of the build '$(build "$ref")' of the CI images and QEMU of '$(build "$qemu")', and its tag names no libvfio-user"
   fi
   grep -qF -- "image: \"${ref}\"" "${STACK_DIR}/docker-compose.yml" \
     || die "the generated compose file runs no service from the pinned ${ref}"

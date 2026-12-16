@@ -138,7 +138,7 @@ the publication of the wheels. The first two are in
 [amd-bench.md](amd-bench.md#the-bench-workflow).
 
 The container test runs for each ROCm version. The rocjitsu VM tests cover the
-ROCm 10.2 backend only: the guest image of the pinned qemu-tool (v3.0.0)
+ROCm 10.2 backend only: the guest image of the pinned qemu-tool (v4.0.0)
 carries ROCm 10.2, so for 7.14 and 10.1 the rocjitsu jobs skip their test with
 a notice and succeed.
 

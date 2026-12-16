@@ -75,7 +75,7 @@ env:
   # qemu-tool-action pin in the steps and the four image refs of
   # .ci/rocjitsu/fleet-overlay-common.xml: fleet-check fails the job when they
   # disagree.
-  QEMU_MINIMAL_REF: 992b812f7391058ff411c2861547de2d57f3d6ba # v3.0.0
+  QEMU_MINIMAL_REF: ecc068379e17b666c71d675f243d72066f8d61b5 # v4.0.0
   # The architecture of the guest's emulated GPU, for the device package of
   # AMD's PyTorch.
   GUEST_GPU_ARCH: gfx1250
@@ -316,7 +316,7 @@ jobs:
     - name: Install qemu-tool
       id: tool
       timeout-minutes: 10
-      uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+      uses: sbates130272/qemu-tool-action@4c7e1526645350846c299197082643eba4cde2a7 # v2.4.0
       with:
         operation: install
         qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
@@ -426,7 +426,7 @@ jobs:
     - name: Boot the guest
       id: fleet
       timeout-minutes: 25
-      uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+      uses: sbates130272/qemu-tool-action@4c7e1526645350846c299197082643eba4cde2a7 # v2.4.0
       with:
         qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
         stack-dir: ${{ steps.lane.outputs.stack-dir }}
@@ -563,7 +563,7 @@ jobs:
       if: always() && steps.fleet.outputs.stack-dir != ''
       continue-on-error: true
       timeout-minutes: 5
-      uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+      uses: sbates130272/qemu-tool-action@4c7e1526645350846c299197082643eba4cde2a7 # v2.4.0
       with:
         operation: down
 

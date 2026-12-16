@@ -22,7 +22,7 @@ name: AMD NVMe KV Soak
 #     package repository, for contrib/Dockerfile.nvme-kv;
 #   - what the tree's meson subprojects download;
 #   - the SPDK image that .ci/rocjitsu/fleet-overlay-nvme-kv.xml pins by
-#     digest, on Docker Hub under docker.io/sbates130272.
+#     digest, under ghcr.io/sbates130272.
 
 on:
   schedule:
@@ -53,7 +53,7 @@ env:
   # qemu-tool-action pin in the steps and the four image refs of
   # .ci/rocjitsu/fleet-overlay-common.xml: the pins.* checks fail when they
   # disagree.
-  QEMU_MINIMAL_REF: 992b812f7391058ff411c2861547de2d57f3d6ba # v3.0.0
+  QEMU_MINIMAL_REF: ecc068379e17b666c71d675f243d72066f8d61b5 # v4.0.0
   # The ROCm release in the guest of the pinned qemu-tool, and the one the
   # build is for.
   GUEST_ROCM: '10.2'
@@ -208,7 +208,7 @@ jobs:
       - name: Install qemu-tool
         id: tool
         timeout-minutes: 10
-        uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+        uses: sbates130272/qemu-tool-action@4c7e1526645350846c299197082643eba4cde2a7 # v2.4.0
         with:
           operation: install
           qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
@@ -269,7 +269,7 @@ jobs:
       - name: Boot one guest with a GPU and an SPDK Key Value namespace
         id: fleet
         timeout-minutes: 25
-        uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+        uses: sbates130272/qemu-tool-action@4c7e1526645350846c299197082643eba4cde2a7 # v2.4.0
         with:
           qemu-tool-ref: ${{ env.QEMU_MINIMAL_REF }}
           stack-dir: ${{ env.STACK_DIR }}
@@ -380,16 +380,23 @@ jobs:
           spdk=$(value spdk-image)
           qemu=$(value qemu-ref)
           vfu() { printf '%s\n' "${1%@*}" | sed -n 's/.*-\(vfu\.[0-9a-f]*\)$/\1/p'; }
+          build() { local tag=${1%@*}; tag=${tag##*:}; printf '%s\n' "${tag%%-*}"; }
           why=""
           [[ "$spdk" =~ @sha256:[0-9a-f]{64}$ ]] || why="<spdk-image> of ${OVERLAY} is not pinned by digest"
-          if [ -z "$(vfu "$spdk")" ] || [ "$(vfu "$spdk")" != "$(vfu "$qemu")" ]; then
-            why="${why:+${why}; }the SPDK image is built against libvfio-user '$(vfu "$spdk")' and QEMU against '$(vfu "$qemu")'"
+          # A tag that names its libvfio-user must name QEMU's; one that does
+          # not must be of the same build of the CI images as QEMU's.
+          if [ -n "$(vfu "$spdk")" ]; then
+            if [ "$(vfu "$spdk")" != "$(vfu "$qemu")" ]; then
+              why="${why:+${why}; }the SPDK image is built against libvfio-user '$(vfu "$spdk")' and QEMU against '$(vfu "$qemu")'"
+            fi
+          elif [ -z "$(build "$spdk")" ] || [ "$(build "$spdk")" != "$(build "$qemu")" ]; then
+            why="${why:+${why}; }the SPDK image is of the build '$(build "$spdk")' of the CI images and QEMU of '$(build "$qemu")', and its tag names no libvfio-user"
           fi
           if ! grep -qF -- "image: \"${spdk}\"" "$STACK_DIR/docker-compose.yml" 2>/dev/null; then
             why="${why:+${why}; }the generated compose file does not run <spdk-image>"
           fi
           if [ -z "$why" ]; then
-            probe-check record pins.spdk-image pass "the SPDK server runs ${spdk##*/}, built against the libvfio-user QEMU is ($(vfu "$qemu"))"
+            probe-check record pins.spdk-image pass "the SPDK server runs ${spdk##*/}, of QEMU's build of the CI images or its libvfio-user ($(vfu "$qemu"))"
           else
             probe-check record pins.spdk-image fail "$why"
             exit 1
@@ -526,7 +533,7 @@ jobs:
         if: always() && steps.fleet.outputs.stack-dir != ''
         continue-on-error: true
         timeout-minutes: 5
-        uses: sbates130272/qemu-tool-action@a7468c9e32d6f8f8a323d1e6861a136b8a6fa44c # v2.2.0
+        uses: sbates130272/qemu-tool-action@4c7e1526645350846c299197082643eba4cde2a7 # v2.4.0
         with:
           operation: down
 
