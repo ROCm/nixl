@@ -352,6 +352,40 @@ class FleetBaseCheckTest(Scratch):
             self.check(self.base(rocjitsu_ref=moved), self.pinned(), lane)[0], 0
         )
 
+    def test_the_same_image_on_another_registry_passes(self) -> None:
+        def mirrored(name: str, image: str | None = None) -> str:
+            image = image or TAGS[name].rpartition("/")[2]
+            return f"mirror.invalid/other/{image}@{DIGESTS[name]}"
+
+        overlay = self.pinned(
+            qemu_ref=mirrored("qemu-ref"), backing_ref=mirrored("backing-ref")
+        )
+        code, out, err = self.check(self.base(), overlay)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out.splitlines(),
+            [
+                f"qemu-ref: {TAGS['qemu-ref']}, pinned at mirror.invalid/other",
+                f"ernic-ref: {TAGS['ernic-ref']}",
+                f"rocjitsu-ref: {TAGS['rocjitsu-ref']}",
+                f"backing-ref: {TAGS['backing-ref']}, pinned at mirror.invalid/other",
+            ],
+        )
+        # Another name or another tag is another image, wherever it is.
+        for image in ("qemu-stock:20260101.g1-qemu.2", "qemu-fork:20260202.g1-qemu.2"):
+            with self.subTest(image=image):
+                overlay = self.pinned(qemu_ref=mirrored("qemu-ref", image))
+                code, _, err = self.check(self.base(), overlay)
+                self.assertEqual(code, 2)
+                self.assertIn("<qemu-ref>", err)
+                self.assertEqual(len(err.splitlines()), 1)
+        # A base file that names a digest must still name the pinned one.
+        other = TAGS["qemu-ref"] + "@sha256:" + "f" * 64
+        overlay = self.pinned(qemu_ref=mirrored("qemu-ref"))
+        self.assertEqual(self.check(self.base(qemu_ref=other), overlay)[0], 2)
+        same = TAGS["qemu-ref"] + "@" + DIGESTS["qemu-ref"]
+        self.assertEqual(self.check(self.base(qemu_ref=same), overlay)[0], 0)
+
     def test_an_element_missing_from_either_side_is_refused(self) -> None:
         for name in ci.PIN_ELEMENTS:
             key = name.replace("-", "_")
@@ -532,6 +566,23 @@ def stack(
         text=True,
         check=False,
     )
+
+
+def spdk_matches_qemu(spdk: str, qemu: str) -> str:
+    """Why the SPDK image is not known to be built against QEMU's libvfio-user.
+
+    The rule of 'amd_bench_stack.sh spdk-check': a tag that names its
+    libvfio-user must name QEMU's, and one that does not must be of the same
+    build of the CI images, which is what a tag begins with.
+    """
+    vfu = [re.search(r"-(vfu\.[0-9a-f]+)@", ref) for ref in (spdk, qemu)]
+    build = [
+        ref.rpartition("@")[0].rpartition(":")[2].split("-")[0] for ref in (spdk, qemu)
+    ]
+    if vfu[0]:
+        same = vfu[1] is not None and vfu[0].group(1) == vfu[1].group(1)
+        return "" if same else "another libvfio-user"
+    return "" if build[0] and build[0] == build[1] else "another build"
 
 
 def lane_files(lane: str) -> list[pathlib.Path]:
@@ -808,9 +859,7 @@ class NvmeKvOverlayTest(unittest.TestCase):
     def test_the_spdk_image_is_pinned_and_matches_qemus_vfio_user(self) -> None:
         spdk, qemu = self.value("spdk-image"), self.value("qemu-ref")
         self.assertRegex(spdk, r"@sha256:[0-9a-f]{64}$")
-        built = [re.search(r"-(vfu\.[0-9a-f]+)@", ref) for ref in (spdk, qemu)]
-        self.assertTrue(all(built), (spdk, qemu))
-        self.assertEqual(*(found.group(1) for found in built if found))
+        self.assertEqual(spdk_matches_qemu(spdk, qemu), "", (spdk, qemu))
 
     def test_the_key_value_namespace_is_alone_on_its_controller(self) -> None:
         # With a block namespace beside it Linux makes no block device: see
@@ -850,9 +899,7 @@ class SpdkOverlayTest(unittest.TestCase):
     def test_the_spdk_image_is_pinned_and_matches_qemus_vfio_user(self) -> None:
         spdk, qemu = self.value("spdk-image"), self.value("qemu-ref")
         self.assertRegex(spdk, r"@sha256:[0-9a-f]{64}$")
-        built = [re.search(r"-(vfu\.[0-9a-f]+)@", ref) for ref in (spdk, qemu)]
-        self.assertTrue(all(built), (spdk, qemu))
-        self.assertEqual(*(found.group(1) for found in built if found))
+        self.assertEqual(spdk_matches_qemu(spdk, qemu), "", (spdk, qemu))
 
     def test_no_key_value_namespace_is_beside_the_block_ones(self) -> None:
         # With one, Linux makes no block device for the others: see the file.

@@ -147,7 +147,7 @@ there, see [Publishing](#publishing). Neither can change the result of
 The container lane is [`amd-bench-container.yml`](../../.github/workflows/amd-bench-container.yml)
 and the six VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
 The VM lanes run the ROCm 10.2 backend only, which is what the guest image
-of qemu-tool v3.0.0 carries. The runner,
+of qemu-tool v4.0.0 carries. The runner,
 [`amd_bench_run.py`](../scripts/amd_bench_run.py), runs on the hosted runner
 and reaches each guest over SSH.
 
@@ -159,7 +159,14 @@ which pins the QEMU, rocm-ernic, rocjitsu and guest images by digest, and the
 lane's own. The action's pin, `QEMU_MINIMAL_REF` and those four references
 move together. A job fails when the qemu-tool it installed is not
 `QEMU_MINIMAL_REF` or, after the boot, when an image tag in the overlay is not
-the one `rocm-golden.xml` names.
+the one `rocm-golden.xml` names. The image's name and tag are what is
+compared: an overlay may pin the same image at another registry, which serves
+it under the same digest. The overlays do: `rocm-golden.xml` names the images
+at `docker.io/sbates130272`, and the jobs take them, the SPDK server's and the
+guest disk included, from `ghcr.io/sbates130272`, so that an emulator image
+never waits on Docker Hub. The job containers and the image builds still pull
+`ubuntu:24.04` from Docker Hub, as does the BuildKit of the wheel build, and
+qemu-tool its `alpine` for the bridge of a two-guest stack.
 
 An env template, `.ci/bench/envs/<env class>.toml`, says what a lane's
 environment looks like. The job renders it to the JSON file the runner reads,
@@ -451,7 +458,7 @@ that only on an AMD CPU of family 23 (Zen) or later (`cpu_supports_p2pdma()`
 in `drivers/pci/p2pdma.c`). qemu-tool starts every guest with `-cpu EPYC`,
 which under KVM sets the family and the model name and by itself leaves the
 vendor that of the runner's own CPU, and a hosted runner is not always AMD.
-Up to qemu-tool v2.1.0 no setting changed that. The pinned qemu-tool (v3.0.0)
+Up to qemu-tool v2.1.0 no setting changed that. From v3.0.0 on, qemu-tool
 adds `vendor=AuthenticAMD` to the `-cpu` argument of every guest unless
 `<vm-cpu-vendor>` says otherwise, which no overlay here does. Whether a guest
 on an Intel runner then runs these cases is not known until a lane draws one;
@@ -932,7 +939,7 @@ and the merged compose configuration.
 
 Up to qemu-tool v2.1.0 the NIC server was always started on its `tcp` mesh,
 with no setting for anything else; the server takes its backend from its
-command line only. The pinned qemu-tool (v3.0.0) can name a backend in a
+command line only. From v3.0.0 on, qemu-tool can name a backend in a
 `<devices>` block of the fleet XML, which the jobs do not use yet. The
 `ernic-backend` job therefore writes a `docker-compose.override.yml` into the
 stack directory before the boot. The action and quick-start, `--clean-overlays`
