@@ -57,6 +57,7 @@ JOB_SETS = {
     "vm1-pcie": ["hosts.guest.ssh_config=/t/cfg", "vars.gusli_blkdev=/dev/nvme0n2"],
     "vm1-pcie-kv": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n1"],
     "vm1-fabric-kv": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n3"],
+    "vm1-s3": ["hosts.guest.ssh_config=/t/cfg"],
 }
 JOB_SETS_ARGS = [arg for item in JOB_SETS["vm1-local"] for arg in ("--set", item)]
 BASE_META: dict[str, Any] = {
@@ -1040,6 +1041,7 @@ class RealMatrixTest(Scratch):
             "vm1-pcie": {"gpu", "blkdev"},
             "vm1-pcie-kv": {"gpu"},
             "vm1-fabric-kv": {"gpu"},
+            "vm1-s3": {"gpu", "rdma", "s3"},
         }
         for lane, needs in withheld.items():
             out = self.tmp / f"{lane}.json"

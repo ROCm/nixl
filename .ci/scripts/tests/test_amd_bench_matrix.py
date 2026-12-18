@@ -69,6 +69,7 @@ LISTED = {
     "vm1-pcie": {"pr": 0, "nightly": 28},
     "vm1-pcie-kv": {"pr": 0, "nightly": 14},
     "vm1-fabric-kv": {"pr": 0, "nightly": 14},
+    "vm1-s3": {"pr": 0, "nightly": 8},
 }
 ACTIVE_LANES = (
     "bench-container",
@@ -79,6 +80,7 @@ ACTIVE_LANES = (
     "vm1-pcie",
     "vm1-pcie-kv",
     "vm1-fabric-kv",
+    "vm1-s3",
 )
 # The lanes that run the nixlbench of the integration build, which is the one
 # that has the NVME_KV backend.
@@ -130,6 +132,10 @@ TEMPLATES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset(("gpu",)),
         frozenset(("hosts.guest.ssh_config", "vars.kv_dev")),
     ),
+    "gha-kvm-vm1-s3": (
+        frozenset(("gpu", "rdma", "s3")),
+        frozenset(("hosts.guest.ssh_config",)),
+    ),
 }
 # Per VM env class: the names its guests have in the SSH configuration the lane
 # job writes ('amd_bench_stack.sh ssh'), whatever qemu-tool calls the guests.
@@ -141,6 +147,7 @@ GUEST_ALIASES = {
     "gha-kvm-vm1-spdk": {"guest"},
     "gha-kvm-vm1-spdk-kv": {"guest"},
     "gha-kvm-vm1-nvmeof-kv": {"guest"},
+    "gha-kvm-vm1-s3": {"guest"},
 }
 # A ROCm install path or release, as in "/opt/rocm", "ROCM_PATH", "core-10.2",
 # "ROCm 10.2", "rocm10_2" and "rocm-10.2.0".
@@ -450,7 +457,7 @@ class MatrixTest(unittest.TestCase):
                     if lane.status == "blocked":
                         self.assertEqual(case.status, "blocked")
 
-    def test_only_the_eight_lanes_are_active(self) -> None:
+    def test_only_the_nine_lanes_are_active(self) -> None:
         active = [
             lane.name for lane in self.matrix.lanes.values() if lane.status == "active"
         ]
@@ -502,8 +509,18 @@ class MatrixTest(unittest.TestCase):
     def test_aa_case_is_a_nightly_write_sweep(self) -> None:
         for lane in self.matrix.lanes.values():
             with self.subTest(lane=lane.name):
-                if lane.status == "blocked":
+                sweeps = [
+                    c
+                    for c in lane.cases
+                    if c.status == "active"
+                    and c.op == "WRITE"
+                    and c.profile in ("N", "N-r", "KV-W")
+                ]
+                # A lane none of whose write sweeps runs yet has nothing to
+                # repeat: vm1-s3, until its S3-RDMA cases have their engine.
+                if lane.status == "blocked" or not sweeps:
                     self.assertEqual(lane.aa_case, "")
+                    self.assertIn(lane.name, ("vm1-s3", "vm2-lfverbs"))
                     continue
                 (case,) = [c for c in lane.cases if c.case_key == lane.aa_case]
                 self.assertIn(case.profile, ("N", "N-r", "KV-W"))
@@ -584,6 +601,29 @@ class MatrixTest(unittest.TestCase):
             dict(parked),
             {("ucx-shm-ep",): 4, ("nixlbench-redis-read-sweep",): 1},
         )
+
+    def test_the_http_cases_of_the_nic_store_keep_within_what_it_takes(self) -> None:
+        # See "The fabric lanes" in .ci/docs/amd-bench.md.
+        cases = [
+            case
+            for case in self.matrix.lanes["vm1-s3"].cases
+            if case.status == "active"
+        ]
+        self.assertEqual(
+            sorted(case.case_key for case in cases),
+            ["vm1-s3/obj/std/READ/small", "vm1-s3/obj/std/WRITE/small"],
+        )
+        for case in cases:
+            flags = self.flags(case)
+            with self.subTest(case=case.case_key):
+                self.assertEqual((case.backend, case.attach), ("OBJ", "http"))
+                # Below the 16 KiB at which the store refuses a body.
+                self.assertLessEqual(self.number(case, "max_block_size"), 8192)
+                # No trailing checksum, which the store refuses.
+                self.assertEqual(flags["obj_req_checksum"], "required")
+                # A second for each of a WRITE's 640 PUTs, four at a time.
+                self.assertGreaterEqual(case.timeout_s, 360)
+                self.assertFalse(case.sentinel)
 
     def test_crt_limit_is_the_smallest_block(self) -> None:
         crt = [case for case in self.cases() if case.engine == "crt"]

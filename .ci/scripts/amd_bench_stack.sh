@@ -89,6 +89,12 @@ NVMEOF_BACKEND="nvmeof:ip=${ERNIC_PEER_IP},size=1024M,bs=4096,ns=2,size=64M,bs=5
 NVMEOF_FS=1:4096:1073741824
 NVMEOF_RAW=2:512:67108864
 NVMEOF_KV_NSID=3
+# The s3 store answers HTTP on this port of ERNIC_PEER_IP and holds this
+# bucket; .ci/bench/envs/gha-kvm-vm1-s3.toml names the two as well. Unlike the
+# nvmeof target it answers ARP, so the guest needs no neighbour entry.
+S3_PORT=9000
+S3_BUCKET=nixl
+S3_BACKEND="s3:ip=${ERNIC_PEER_IP},size=256M,bucket=${S3_BUCKET}"
 
 # The SPDK lanes: the serial number the lane's overlay gives the controller
 # SPDK serves. vm1-pcie has two block namespaces, nsid 1 for the file system
@@ -127,6 +133,11 @@ case "$LANE" in
     OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-backends.xml)
     GUESTS=(guest)
     ERNIC_BACKEND=$NVMEOF_BACKEND
+    ;;
+  vm1-s3)
+    OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-backends.xml)
+    GUESTS=(guest)
+    ERNIC_BACKEND=$S3_BACKEND
     ;;
   vm1-fabric-kv)
     # The stack and the target of vm1-fabric; the lane uses its Key Value
@@ -368,7 +379,7 @@ cmd_ernic_image() {
   mkdir -p "$BENCH_DIAG"
   # --help is written to stderr.
   docker run --rm "$ref" rocm-ernic --help > "${BENCH_DIAG}/ernic-help.txt" 2>&1 || true
-  for word in loopback nvmeof; do
+  for word in loopback nvmeof s3; do
     if ! grep -qw -- "$word" "${BENCH_DIAG}/ernic-help.txt"; then missing="${missing} ${word}"; fi
   done
   [ -z "$missing" ] || die "rocm-ernic --help of the pinned image does not list:${missing}"
@@ -841,6 +852,26 @@ prepare_fabric() {
   raw_device nvmeof.txt
 }
 
+# The store is reached over the Ethernet side of the emulated NIC. The RDMA
+# device is named as in vm1-loop, for the cases that hand the store GPU or host
+# memory over RDMA; the HTTP cases need the address alone. A store that does
+# not answer, or an aws command that cannot make nixlbench's round trip,
+# withholds 's3' and fails nothing.
+prepare_s3() {
+  bring_nic guest "$ERNIC_MAC" "${ERNIC_SUBNET}.11"
+  if name_rdma guest "$IFACE"; then
+    record_mtu guest
+  else
+    withhold rdma "the guest's RDMA device is not ernic0 and ACTIVE"
+  fi
+  guest_run guest s3.txt s3 "$IFACE" "$ERNIC_PEER_IP" "$S3_PORT" "$S3_BUCKET" "${AWSCLI_VERSION:?}" || true
+  if [ "$(guest_value s3.txt S3)" = ok ]; then
+    echo "the S3 store answers at ${ERNIC_PEER_IP}:${S3_PORT} and holds the bucket ${S3_BUCKET}"
+  else
+    withhold s3 "the S3 store of the NIC server is not usable from the guest ($(guest_value s3.txt S3))"
+  fi
+}
+
 # The connect and the controller are those of prepare_fabric. Nothing is
 # formatted or seeded: the two block namespaces are vm1-fabric's.
 prepare_fabric_kv() {
@@ -863,6 +894,7 @@ cmd_prepare() {
     vm1-loop) prepare_loop ;;
     vm1-fabric) prepare_fabric ;;
     vm1-fabric-kv) prepare_fabric_kv ;;
+    vm1-s3) prepare_s3 ;;
     vm1-pcie) prepare_pcie ;;
     vm1-pcie-kv) prepare_pcie_kv ;;
     *) die "the lane ${LANE} has no guest to prepare" ;;
