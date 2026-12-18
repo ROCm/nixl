@@ -37,6 +37,9 @@
 #                       Key Value namespace; the block namespaces are left
 #                       alone
 #   nvmeof-down NQN     unmount and disconnect, as far as that goes
+#   s3 IFACE ADDRESS PORT BUCKET AWSCLI-VERSION
+#                       vm1-s3: check the S3 store answers, install the aws
+#                       command and make the round trip nixlbench makes
 #   install PYTHON UV   a venv with the wheels in ~/amd-bench/wheels
 #   install-bundle X.Y user|root
 #                       the integration build in ~/amd-bench/bundle, built for
@@ -51,7 +54,8 @@
 #
 # Results go to stdout as KEY=VALUE lines among the log: NIC_IFACE, NIC_IB,
 # RDMA (ok, absent, unusable), IB_MTU, FS_DEV, RAW_DEV, BLKDEV_SEED (ok,
-# failed), BLKDEV_ACCESS (ok, lost), KV_NODE, BUNDLE_SHA256, GPU_VRAM_LIMIT,
+# failed), BLKDEV_ACCESS (ok, lost), KV_NODE, S3 (ok, no-answer, no-aws,
+# no-round-trip), BUNDLE_SHA256, GPU_VRAM_LIMIT,
 # CPU_VENDOR,
 # CPU_FAMILY, CPU_MODEL, CPU_MODEL_NAME. The job checks each value before it
 # uses it.
@@ -826,6 +830,51 @@ cmd_nvmeof_down() {
   root timeout 60 nvme disconnect -n "$nqn" || true
 }
 
+# --- the S3 store -----------------------------------------------------------
+
+# The store answers HTTP at ADDRESS:PORT and holds one bucket. nixlbench puts,
+# gets and removes the objects of an OBJ case with the aws command, so the
+# command is installed, in a venv of its own, and that round trip is made with
+# it. The keys are throwaway: the store checks none. Whatever does not work is
+# reported in S3, and the job withholds 's3' for it.
+cmd_s3() {
+  local iface=$1 ip=$2 port=$3 bucket=$4 version=$5 url aws got
+  [[ "$port" =~ ^[0-9]+$ ]] || usage "s3 wants a port number"
+  [[ "$bucket" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || usage "s3 wants a bucket name"
+  [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || usage "s3 wants the version of awscli"
+  url="http://${ip}:${port}"
+  if ! curl -fsS --max-time 20 -o /dev/null "${url}/${bucket}/"; then
+    echo "::warning::GET ${url}/${bucket}/ failed"
+    ip neigh show "$ip" dev "$iface" || true
+    out S3 no-answer
+    return 0
+  fi
+  ip neigh show "$ip" dev "$iface" || true
+
+  aws="$HOME/amd-bench/awscli"
+  if ! python3 -m venv "$aws" || ! "$aws/bin/python" -m pip install --quiet "awscli==${version}"; then
+    echo "::warning::awscli ${version} could not be installed"
+    out S3 no-aws
+    return 0
+  fi
+  root ln -sf "$aws/bin/aws" /usr/local/bin/aws
+  aws --version
+  s3cli() {
+    AWS_ACCESS_KEY_ID=ci AWS_SECRET_ACCESS_KEY=ci AWS_DEFAULT_REGION=eu-central-1 \
+      aws --endpoint-url "$url" "$@"
+  }
+  got=""
+  if echo probe | s3cli s3 cp - "s3://${bucket}/amd-bench-probe" \
+      && got=$(s3cli s3 cp "s3://${bucket}/amd-bench-probe" -) \
+      && [ "$got" = probe ] \
+      && s3cli s3 rm "s3://${bucket}/amd-bench-probe"; then
+    out S3 ok
+  else
+    echo "::warning::the aws command could not put, get and remove an object in s3://${bucket} at ${url}"
+    out S3 no-round-trip
+  fi
+}
+
 # --- the wheels -------------------------------------------------------------
 
 cmd_install() {
@@ -1120,6 +1169,7 @@ main() {
     blkdev-access:1) cmd_blkdev_access "$@" ;;
     nvmeof:7) cmd_nvmeof "$@" ;;
     kv-nvmeof:5) cmd_kv_nvmeof "$@" ;;
+    s3:5) cmd_s3 "$@" ;;
     nvmeof-down:1) cmd_nvmeof_down "$@" ;;
     install:2) cmd_install "$@" ;;
     install-bundle:2) cmd_install_bundle "$@" ;;

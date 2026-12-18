@@ -7,19 +7,29 @@ lane_id = "S3-HTTP"
 env_class = "gha-kvm-vm1-s3"
 timing_trust = "emulated"
 topology = "single"
-status = "blocked"
-blocked_by = ["W4"]
+status = "active"
+# None yet: the lane's sweeps are its S3-RDMA cases, which wait for their
+# engine, and its one WRITE that runs is paced by a wait and measures nothing.
 aa_case = ""
 description = "One rocjitsu guest and the rocm-ernic S3 store: the OBJ plugin over HTTP and, with the hipObject engine, over RDMA"
 
-# Waits for its job, which selects the rocm-ernic s3 backend with a compose
-# override. S3-RDMA runs in the same boot.
+# The job selects the rocm-ernic s3 backend with a compose override, as
+# vm1-fabric selects nvmeof, and reaches the store over the Ethernet side of
+# the emulated NIC. S3-RDMA runs in the same boot once its engine exists.
 
 [defaults]
 tier = "nightly"
 timeout_s = 180
 
-# The store rejects an HTTP body above 16 KiB, so these stop at 8 KiB.
+# What the store asks of these, found by hand against rocm-ernic 2bf1d19:
+# - It refuses an HTTP body of 16 KiB or more (413), so they stop at 8 KiB.
+# - It does not take the trailing checksum the AWS SDK sends by default, and
+#   the first PUT fails; with obj_req_checksum = "required" the SDK sends none.
+# - It never answers "Expect: 100-continue", which the SDK sends with every
+#   PUT and the plugin cannot turn off, so each PUT waits out curl's second:
+#   a WRITE is 640 PUTs four at a time, about 170 s, whatever the runner. The
+#   timeout is for that. A READ puts its objects with the aws command, which
+#   sends no such header, and takes seconds.
 [[case]]
 key = "vm1-s3/obj/std/{op}/small"
 workload = "obj/std/{op}/small"
@@ -28,10 +38,12 @@ backend = "OBJ"
 engine = "std"
 tgt_mem = "OBJ"
 attach = "http"
+timeout_s = 360
 needs = ["s3"]
 [case.flags]
 start_block_size = 4096
 max_block_size = 8192
+obj_req_checksum = "required"
 obj_endpoint_override = "{s3_endpoint}"
 obj_scheme = "http"
 obj_bucket_name = "{s3_bucket}"

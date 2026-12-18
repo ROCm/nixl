@@ -145,9 +145,10 @@ there, see [Publishing](#publishing). Neither can change the result of
 | `vm1-pcie` | One guest with an NVMe controller that SPDK serves over vfio-user on its PCI bus ([`fleet-overlay-bench-pcie.xml`](../rocjitsu/fleet-overlay-bench-pcie.xml)): ext4 on its namespace 1, namespace 2 raw. | `gha-kvm-vm1-spdk` | `blkdev`, `gpu`, `io_uring` | `nightly` |
 | `vm1-pcie-kv` | One guest with an SPDK controller that has one Key Value namespace ([`fleet-overlay-nvme-kv.xml`](../rocjitsu/fleet-overlay-nvme-kv.xml)), and the nixlbench of the [integration build](#the-integration-build). | `gha-kvm-vm1-spdk-kv` | `gpu` | `nightly` |
 | `vm1-fabric-kv` | The stack of `vm1-fabric`, for the Key Value namespace of its NVMe-over-Fabrics target, and the nixlbench of the [integration build](#the-integration-build). | `gha-kvm-vm1-nvmeof-kv` | `gpu` | `nightly` |
+| `vm1-s3` | One guest and the rocm-ernic `s3` backend, the overlay of `vm1-loop`: the store's bucket over HTTP. | `gha-kvm-vm1-s3` | `gpu`, `rdma`, `s3` | `nightly` |
 
 The container lane is [`amd-bench-container.yml`](../../.github/workflows/amd-bench-container.yml)
-and the seven VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
+and the eight VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
 The VM lanes run the ROCm 10.2 backend only, which is what the guest image
 of qemu-tool v4.0.0 carries. The runner,
 [`amd_bench_run.py`](../scripts/amd_bench_run.py), runs on the hosted runner
@@ -182,7 +183,7 @@ recorded as `skip` with the reason `env`, and the lane goes on:
 | --- | --- | --- |
 | `io_uring` | `io_uring_setup` is refused in the job container. | POSIX with `URING` |
 | `redis` | `redis-server` could not be installed or does not answer. | REDIS |
-| `s3` | versitygw or the `aws` command could not be installed, or the server does not answer or does not hold the bucket. | OBJ |
+| `s3` | versitygw or the `aws` command could not be installed, or the server does not answer or does not hold the bucket. In `vm1-s3`: the store of the NIC server does not answer, `awscli` could not be installed in the guest, or the `aws` command cannot put, get and remove an object there. | OBJ |
 | `gpu` | The GPU firmware or `amdgpu` could not be loaded in a guest. | Every case with VRAM, and AIS |
 | `blkdev` | The guest has one spare drive only, or its user cannot keep access to the raw device. | GUSLI |
 | `rdma` | The RDMA device of a guest could not be named `ernic0`, or its port is not active. In `vm2-net` the tcp cases still run. | UCX over rc and ud |
@@ -206,7 +207,7 @@ makes no device suspect and no case is skipped for it; see
 | --- | --- | --- | --- |
 | `bench-container` | 45 minutes | 33 minutes from the job's first step | No |
 | `vm1-local` | 60 minutes | 46 minutes | No |
-| `vm2-net`, `vm1-loop`, `vm1-fabric`, `vm1-pcie`, `vm1-pcie-kv`, `vm1-fabric-kv` | 60 minutes | 46 minutes | Yes |
+| `vm2-net`, `vm1-loop`, `vm1-fabric`, `vm1-pcie`, `vm1-pcie-kv`, `vm1-fabric-kv`, `vm1-s3` | 60 minutes | 46 minutes | Yes |
 
 The runner starts no case that could not end, kill included, before the
 budget does; the rest are recorded as `skip` with the reason `budget` and the
@@ -216,7 +217,7 @@ diagnostics, the uploads and the teardown.
 No case is `required` yet, so a case that fails is a record and does not fail
 its lane. A lane job fails when its set-up fails, when
 `nixlbench --version` does not run from the installed wheels, or when the
-runner itself cannot run. For the six lanes that are allowed to fail that
+runner itself cannot run. For the seven lanes that are allowed to fail that
 is a warning on the bench run; for `bench-container` and `vm1-local` it fails
 the bench run, and nothing else.
 
@@ -302,7 +303,7 @@ start the bench from that branch with `-f lanes=vm1-pcie-kv`, or with
 
 ### The fabric lanes
 
-`vm1-loop`, `vm1-fabric` and `vm1-fabric-kv` select the NIC server's backend
+`vm1-loop`, `vm1-fabric`, `vm1-fabric-kv` and `vm1-s3` select the NIC server's backend
 with the compose override described under
 [Selecting the rocm-ernic backend](#selecting-the-rocm-ernic-backend), with the
 same guards as the probe: the overlay must set one guest and no TAP, the
@@ -352,6 +353,35 @@ namespace; the lane hands that device's name to the cases and writes nothing
 to it before they run. The lane is beside `vm1-fabric` and not part of it
 because the integration build has neither AIS nor GUSLI, and the wheel has no
 `NVME_KV`.
+
+`vm1-s3` starts the store with `s3:ip=192.168.100.1,size=256M,bucket=nixl`.
+It answers HTTP on port 9000 of that address and, unlike the NVMe-oF target,
+ARP, so the guest needs no neighbour entry. The lane names the RDMA device
+`ernic0` as `vm1-loop` does, for the S3-over-RDMA cases that wait for their
+engine. It then installs `awscli` in the guest, in a venv of its own, because
+nixlbench puts, gets and removes the objects of an OBJ case with the `aws`
+command, and makes that round trip once. A store that does not answer, or a
+round trip that fails, takes `s3` out and fails nothing. The store checks no
+credentials; the keys in the env template are throwaway ones.
+
+What the store asks of the HTTP cases, found by hand against rocm-ernic
+`2bf1d19` with a capture of the requests:
+
+- **No body of 16 KiB or more.** A larger PUT is refused with 413, so the
+  cases stop at 8 KiB blocks, and their workload is `small`, not `S`.
+- **No trailing checksum.** The AWS SDK adds one to a PUT by default and the
+  store refuses the request: the first transfer of a WRITE fails with
+  `NIXL_ERR_BACKEND`. The cases set `obj_req_checksum = "required"`, with
+  which the SDK sends none.
+- **No answer to `Expect: 100-continue`.** The SDK sends that header with
+  every PUT, the OBJ plugin has no parameter to turn it off, and the store
+  never answers it, so each PUT sends its body only after the one second
+  curl waits. A WRITE is 640 PUTs, four at a time: about 170 s on any runner,
+  for which the case has a timeout of 360 s. Its rows say nothing about
+  throughput. A READ puts its objects with the `aws` command, which sends no
+  such header, and takes seconds.
+
+The lane has no A/A case for now: its write sweeps are the S3-RDMA cases.
 
 `vm1-local` picks its two drives with the same care: `pcie` controllers other
 than the one that holds `/`, unmounted, with no partition and no signature, of
@@ -908,7 +938,7 @@ name stands for a defect.
 
 | Code | Waits for | Blocks |
 | --- | --- | --- |
-| `W4` | The lane's job in the bench workflow: a boot that selects the rocm-ernic `s3` backend with the compose override. | The lane `vm1-s3`. |
+| `W4` | Done: the lane `vm1-s3` has its job and runs its two HTTP cases. | Nothing now; earlier runs list the lane under it. |
 | `W10` | Done: the lane `vm1-pcie` has its job and runs its storage cases. | Nothing now; runs before 2026-12-02 list the lane under it. |
 | `W11` | Done: [the integration build](#the-integration-build). | Nothing now; runs before 2026-12-03 list cases under it. |
 | `W13` | Done: the `NVME_KV` plugin and its nixlbench backend are on `for-upstream/feat/nvme-kv-nixlbench`, and `vm1-pcie-kv` runs them. | Nothing now; runs before 2026-12-03 list cases under it. |

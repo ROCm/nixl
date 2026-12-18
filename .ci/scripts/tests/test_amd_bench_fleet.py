@@ -24,6 +24,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from typing import Any
 
@@ -47,10 +48,11 @@ VM_LANES = {
     "vm1-pcie": (1, "fleet-overlay-bench-pcie.xml"),
     "vm1-pcie-kv": (1, "fleet-overlay-nvme-kv.xml"),
     "vm1-fabric-kv": (1, "fleet-overlay-backends.xml"),
+    "vm1-s3": (1, "fleet-overlay-backends.xml"),
 }
 # The lanes whose guest has an NVMe controller that SPDK serves.
 SPDK_LANES = ("vm1-pcie", "vm1-pcie-kv")
-FABRIC_LANES = ("vm1-loop", "vm1-fabric", "vm1-fabric-kv")
+FABRIC_LANES = ("vm1-loop", "vm1-fabric", "vm1-fabric-kv", "vm1-s3")
 # The overlay each rocjitsu wheel test lays over the common one.
 WHEEL_TESTS = {
     "rocm-wheels-rocjitsu.yml": "fleet-overlay.xml",
@@ -987,6 +989,35 @@ class WorkflowTextTest(unittest.TestCase):
         )
         self.assertEqual(nvmeof, {"vm1-fabric", "vm1-fabric-kv"})
         self.assertEqual(lanes_of("fabric-down"), nvmeof)
+
+    def test_the_s3_lane_and_its_template_name_one_store(self) -> None:
+        stack = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")
+
+        def value(name: str) -> str:
+            (found,) = re.findall(rf"(?m)^{name}=([A-Za-z0-9.]+)$", stack)
+            return found
+
+        ip, port, bucket = value("ERNIC_PEER_IP"), value("S3_PORT"), value("S3_BUCKET")
+        self.assertIn(
+            'S3_BACKEND="s3:ip=${ERNIC_PEER_IP},size=256M,bucket=${S3_BUCKET}"', stack
+        )
+        template = tomllib.loads(
+            (REPO / ".ci/bench/envs/gha-kvm-vm1-s3.toml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(template["vars"]["s3_endpoint"], f"http://{ip}:{port}")
+        self.assertEqual(template["vars"]["s3_bucket"], bucket)
+        # One aws command in the guest and in the job container.
+        versions = {
+            name: re.findall(
+                r"(?m)^ +AWSCLI_VERSION: (\S+)$",
+                (WORKFLOWS / name).read_text(encoding="utf-8"),
+            )
+            for name in ("amd-bench-vm.yml", "amd-bench-container.yml")
+        }
+        self.assertEqual(len(versions["amd-bench-vm.yml"]), 1, versions)
+        self.assertEqual(
+            versions["amd-bench-vm.yml"], versions["amd-bench-container.yml"]
+        )
 
     def test_every_guest_subcommand_the_stack_script_sends_exists(self) -> None:
         stack = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")
