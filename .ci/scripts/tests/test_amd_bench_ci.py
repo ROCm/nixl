@@ -49,6 +49,8 @@ JOB_SETS = {
         "hosts.guest2.ssh_config=/t/cfg",
         "hosts.guest1.vars.ucx_net_devices=enp0s5,ernic0:1",
         "hosts.guest2.vars.ucx_net_devices=enp0s5,ernic0:1",
+        "hosts.guest1.vars.net_iface=enp0s5",
+        "hosts.guest2.vars.net_iface=enp0s5",
     ],
     "vm1-loop": ["hosts.guest.ssh_config=/t/cfg"],
     "vm1-fabric": ["hosts.guest.ssh_config=/t/cfg", "vars.gusli_blkdev=/dev/nvme1n2"],
@@ -1097,6 +1099,8 @@ class StackRenderTest(Scratch):
                     "hosts.guest2.ssh_config=/t/cfg",
                     "hosts.guest1.vars.ucx_net_devices=enp0s5",
                     "hosts.guest2.vars.ucx_net_devices=enp0s6",
+                    "hosts.guest1.vars.net_iface=enp0s5",
+                    "hosts.guest2.vars.net_iface=enp0s6",
                 ],
                 "withhold": ["rdma", "rdma"],
                 "meta-set": [
@@ -1109,8 +1113,9 @@ class StackRenderTest(Scratch):
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         env = run.load_env(self.tmp / "amd-bench" / "env.json")
-        self.assertEqual(env.provides, ("gpu", "two_hosts"))
+        self.assertEqual(env.provides, ("gpu", "libfabric", "two_hosts"))
         self.assertEqual(env.hosts["guest2"].vars["ucx_net_devices"], "enp0s6")
+        self.assertEqual(env.hosts["guest2"].vars["net_iface"], "enp0s6")
         meta = self.read_json(self.tmp / "amd-bench" / "run-meta.json")
         self.assertEqual(
             meta,
@@ -1181,11 +1186,15 @@ class StackRenderTest(Scratch):
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         env = run.load_env(self.tmp / "amd-bench" / "env.json")
-        self.assertEqual(env.provides, ("redis", "s3"))
-        # A job whose S3 server did not come up withholds it as well.
+        self.assertEqual(env.provides, ("libfabric", "redis", "s3"))
+        # A job whose S3 server did not come up, or whose libfabric did not
+        # build, withholds that as well.
         done = self.render(
             "bench-container",
-            {"withhold": ["io_uring", "s3"], "meta-set": ["runner_image=ubuntu:24.04"]},
+            {
+                "withhold": ["io_uring", "s3", "libfabric"],
+                "meta-set": ["runner_image=ubuntu:24.04"],
+            },
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         env = run.load_env(self.tmp / "amd-bench" / "env.json")

@@ -8,7 +8,7 @@ env_class = "gha-container"
 # set up. io_uring is there only when the container runs with seccomp
 # unconfined, and s3 only when versitygw and the aws command were installed
 # and the server holds the bucket. The job starts no etcd.
-provides = ["io_uring", "redis", "s3"]
+provides = ["io_uring", "libfabric", "redis", "s3"]
 
 [roles]
 init = "local"

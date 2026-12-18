@@ -198,8 +198,6 @@ workload = "libfabric/tcp/DD/{op}/S"
 profile = "S"
 backend = "LIBFABRIC"
 transport = "tcp"
-status = "blocked"
-blocked_by = ["E8"]
 needs = ["libfabric"]
 flags = { enable_pt = true, progress_threads = 1 }
 env = { FI_UNIVERSE_SIZE = "16" }

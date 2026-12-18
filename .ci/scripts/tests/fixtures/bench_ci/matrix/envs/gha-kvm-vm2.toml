@@ -22,6 +22,7 @@ nixlbench = "amd-bench/venv/bin/nixlbench"
 [hosts.guest1.vars]
 ip = "192.168.100.11"
 ucx_net_devices = "@job"
+net_iface = "@job"
 
 [hosts.guest2]
 kind = "ssh"
@@ -33,6 +34,7 @@ nixlbench = "amd-bench/venv/bin/nixlbench"
 [hosts.guest2.vars]
 ip = "192.168.100.12"
 ucx_net_devices = "@job"
+net_iface = "@job"
 
 [vars]
 asio_port_base = 21000

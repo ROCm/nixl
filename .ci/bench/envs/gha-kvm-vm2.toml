@@ -6,7 +6,7 @@ env_class = "gha-kvm-vm2"
 # A template: the lane job renders it to JSON with 'amd_bench_ci.py env', which
 # sets every "@job" value and takes out of 'provides' what the job could not
 # set up. A case whose need is taken out ends as skip/env.
-provides = ["gpu", "rdma", "two_hosts"]
+provides = ["gpu", "libfabric", "rdma", "two_hosts"]
 
 # The initiator binds the address the target connects to, so it is the guest
 # whose 'ip' the cases use.
@@ -27,6 +27,8 @@ ip = "192.168.100.11"
 # The netdev of the emulated NIC, then the RDMA device and its port:
 # "<netdev>,ernic0:1", or the netdev alone when "rdma" is taken out.
 ucx_net_devices = "@job"
+# The netdev alone, which the LIBFABRIC cases hold their tcp rail to.
+net_iface = "@job"
 
 [hosts.guest2]
 kind = "ssh"
@@ -39,6 +41,7 @@ nixlbench = "amd-bench/venv/bin/nixlbench"
 [hosts.guest2.vars]
 ip = "192.168.100.12"
 ucx_net_devices = "@job"
+net_iface = "@job"
 
 [vars]
 asio_port_base = 21000

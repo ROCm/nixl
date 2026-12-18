@@ -96,11 +96,12 @@ workload = "libfabric/tcp/DD/{op}/S"
 profile = "S"
 backend = "LIBFABRIC"
 transport = "tcp"
-status = "blocked"
-blocked_by = ["E8"]
 needs = ["libfabric"]
 flags = { enable_pt = true, progress_threads = 1 }
-env = { FI_UNIVERSE_SIZE = "16" }
+# The plugin makes its tcp rail on the first interface libfabric lists. Each
+# guest has a second one, QEMU's own, with the same address in both, so the
+# rail is held to the emulated NIC's.
+env = { FI_UNIVERSE_SIZE = "16", FI_TCP_IFACE = "{self.net_iface}" }
 [case.axes]
 op = ["WRITE", "READ"]
 

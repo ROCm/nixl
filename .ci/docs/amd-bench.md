@@ -137,9 +137,9 @@ there, see [Publishing](#publishing). Neither can change the result of
 
 | Lane | Runs in | Env template | Offers at most | Tiers |
 | --- | --- | --- | --- | --- |
-| `bench-container` | An `ubuntu:24.04` job container with the ROCm runtime and `seccomp=unconfined`, no GPU. One job per ROCm version in the nixlbench wheel. | `gha-container` | `io_uring`, `redis`, `s3` | `pr`, `nightly` |
+| `bench-container` | An `ubuntu:24.04` job container with the ROCm runtime and `seccomp=unconfined`, no GPU. One job per ROCm version in the nixlbench wheel. | `gha-container` | `io_uring`, `libfabric`, `redis`, `s3` | `pr`, `nightly` |
 | `vm1-local` | One rocjitsu guest with two spare NVMe drives ([`fleet-overlay-bench-local.xml`](../rocjitsu/fleet-overlay-bench-local.xml)): ext4 on the first, the second raw. | `gha-kvm-vm1` | `blkdev`, `gpu`, `io_uring` | `pr`, `nightly` |
-| `vm2-net` | Two guests on the rocm-ernic mesh ([`fleet-overlay-bench-net.xml`](../rocjitsu/fleet-overlay-bench-net.xml)). | `gha-kvm-vm2` | `gpu`, `rdma`, `two_hosts` | `nightly` |
+| `vm2-net` | Two guests on the rocm-ernic mesh ([`fleet-overlay-bench-net.xml`](../rocjitsu/fleet-overlay-bench-net.xml)). | `gha-kvm-vm2` | `gpu`, `libfabric`, `rdma`, `two_hosts` | `nightly` |
 | `vm1-loop` | One guest and the rocm-ernic `loopback` backend ([`fleet-overlay-backends.xml`](../rocjitsu/fleet-overlay-backends.xml)). | `gha-kvm-vm1-loopback` | `gpu`, `rdma` | `nightly` |
 | `vm1-fabric` | One guest and the rocm-ernic `nvmeof` backend, the same overlay. | `gha-kvm-vm1-nvmeof` | `blkdev`, `gpu`, `io_uring` | `nightly` |
 | `vm1-pcie` | One guest with an NVMe controller that SPDK serves over vfio-user on its PCI bus ([`fleet-overlay-bench-pcie.xml`](../rocjitsu/fleet-overlay-bench-pcie.xml)): ext4 on its namespace 1, namespace 2 raw. | `gha-kvm-vm1-spdk` | `blkdev`, `gpu`, `io_uring` | `nightly` |
@@ -186,6 +186,16 @@ recorded as `skip` with the reason `env`, and the lane goes on:
 | `gpu` | The GPU firmware or `amdgpu` could not be loaded in a guest. | Every case with VRAM, and AIS |
 | `blkdev` | The guest has one spare drive only, or its user cannot keep access to the raw device. | GUSLI |
 | `rdma` | The RDMA device of a guest could not be named `ernic0`, or its port is not active. In `vm2-net` the tcp cases still run. | UCX over rc and ud |
+| `libfabric` | The wheel's LIBFABRIC plugin does not resolve libfabric and hwloc: the build of libfabric in the job container failed, or the two packages could not be installed in a guest. | LIBFABRIC |
+
+The wheel carries neither libfabric nor hwloc. Like upstream's it leaves both
+to the system, and its LIBFABRIC plugin needs libfabric 1.21 or newer. The
+guests' Ubuntu packages one that is new enough, and `vm2-net` installs it.
+Ubuntu 24.04 packages 1.17.0, with which the plugin does not load, so
+`bench-container` builds the release the wheel is built against. Between two
+guests the cases set `FI_TCP_IFACE` to the emulated NIC's netdev: the plugin
+makes its tcp rail on the first interface libfabric lists, and each guest has
+another, QEMU's own, with the same address in both.
 
 The templates also name the probes the runner runs between cases: the GPU's
 compute device node after each case that used the GPU, and the RDMA port
@@ -915,7 +925,7 @@ name stands for a defect.
 | `W14` | The hipObject engine of the OBJ plugin. | The S3-over-RDMA cases of `vm1-s3`. |
 | `W16` | Done: the lane `vm1-fabric-kv` boots the `vm1-fabric` stack and runs the integration build's nixlbench on the Key Value namespace of its target. | Nothing now; earlier runs list the Key Value cases of `vm1-fabric` under it. |
 | `W15` | LIBFABRIC selecting its verbs provider, and a libfabric built with verbs in the guests. | The lane `vm2-lfverbs`. |
-| `E8` | The answer to E8: whether the LIBFABRIC plugin loads in each environment, which libfabric it resolves and which interface it binds. | The LIBFABRIC tcp cases of `bench-container` and `vm2-net`. |
+| `E8` | Done: [E8](#experiments) is answered, the job container builds libfabric and `vm2-net` installs it in its guests. | Nothing now; earlier runs list the LIBFABRIC tcp cases of `bench-container` and `vm2-net` under it. |
 | `ucx-shm-ep` | A UCX transport list that works for shared memory. With `UCX_TLS=shm`, and with `shm,self` and `posix,sysv,self`, nixlbench fails at endpoint creation with "Destination is unreachable". | The UCX shm cases of `bench-container`. |
 | `nixlbench-redis-read-sweep` | A nixlbench READ sweep that Redis can serve. nixlbench seeds each key once with the largest block, and the plugin fails a GET whose reply is not the size asked for, so every row below the largest block fails. | The REDIS READ cases of the `N` profile in `bench-container`. |
 
@@ -1066,7 +1076,7 @@ answer and the URL of the run it came from.
 | E5 | Do two nixlbench processes work on device 0 with VRAM in one guest? | The VV, DV and VD cases of `vm1-local` and `vm1-loop`. | not yet run |
 | E6 | What are the spread between rows and the duration of a case in each job type? | The records of the lanes: `duration_s` of each case, and the sentinel and A/A repeats. | not yet run |
 | E7 | Does `queue: max` work on job-level concurrency, so that every `gh-pages` writer can share one group? | No probe yet. | not yet run |
-| E8 | Does `libplugin_LIBFABRIC.so` load in each environment, which libfabric does it resolve, and which interface does it bind across guests? | No probe yet; needs the NIXL and nixlbench wheels. | not yet run |
+| E8 | Does `libplugin_LIBFABRIC.so` load in each environment, which libfabric does it resolve, and which interface does it bind across guests? | By hand, with the wheels of nightly 49710005104: an `ubuntu:24.04` container set up as the `bench-container` job is, and the two guests of `vm2-net`. | It loads nowhere as the wheel is installed: `libfabric.so.1` and `libhwloc.so.15` are not found, in the container or in a guest. With Ubuntu 24.04's libfabric 1.17.0 it still does not load (``version `FABRIC_1.7' not found``); with 1.21.0 built from source the two tcp cases of `bench-container` pass. In the guests Ubuntu 26.04's libfabric 2.1.0 is enough, and the two tcp cases of `vm2-net` pass with clean data. There the plugin makes one tcp rail on `rocm-ernic0`, the first interface libfabric lists; `FI_TCP_IFACE` decides it, and held to QEMU's own NIC the case fails. The plugin takes `cxi`, `efa`, `tcp` or `sockets`, in that order, and never `verbs`, which is W15. |
 | E10 | For `nvmeof`: is the TAP needed; does `ip=` on the guest's subnet work, and with which neighbour address; does the multi-namespace grammar parse; do the LBA and KV namespaces appear? | `probes=ernic-backend-nvmeof`. Two NIC servers with different backends in one guest are not covered. | No TAP is needed. `ip=192.168.100.1` works with a static neighbour entry; the target answers no ARP, so any link-layer address does (`02:00:00:00:c0:01` was used). Three namespaces parse and appear; a 1 MiB O_DIRECT write reads back on both LBA namespaces; the KV namespace has a generic node only (run 44649409003). |
 | E19 | Does `--security-opt seccomp=unconfined` in a job container's options enable io_uring on hosted runners? | `probes=container-uring`. | Yes. `io_uring_setup` fails with EPERM under the default profile and works with `seccomp=unconfined` (run 44649409003). |
 | E20 | Which S3 server suits the container lanes: versitygw, Garage or SeaweedFS, or a frozen MinIO binary? | By hand, in an `ubuntu:24.04` container set up as the `bench-container` job is, with the wheels of a nightly. | versitygw. With 1.11.0 and awscli 1.46.3 the eight OBJ cases of `bench-container` pass, `std` and `crt`, S and N, data checked (ROCm 10.2, wheels of run 46696402957). The others were not tried. `bench-container` starts it since. |
