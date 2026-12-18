@@ -32,6 +32,9 @@
 #   install        install the wheels in every guest, or the integration
 #                  build when the job has one
 #   preflight      require 'nixlbench --version' to run in every guest
+#   libfabric      vm2-net: install libfabric in the guests for the LIBFABRIC
+#                  plugin; a guest without it withholds 'libfabric' and does
+#                  not fail
 #   render         write env.json and run-meta.json and validate them
 #   diagnostics    collect logs and state; never fails
 #   spdk-check     the SPDK lanes: check the SPDK server's image and record
@@ -786,6 +789,10 @@ prepare_net() {
   # tried.
   name_rdma guest1 "$iface1" || rdma=false
   name_rdma guest2 "$iface2" || rdma=false
+  # LIBFABRIC's tcp provider takes the first interface it is offered, and each
+  # guest has a second one with the same address in both.
+  env_set hosts.guest1.vars.net_iface "$iface1"
+  env_set hosts.guest2.vars.net_iface "$iface2"
   if [ "$rdma" = true ]; then
     # The netdev carries tcp and the verbs port carries rc and ud.
     env_set hosts.guest1.vars.ucx_net_devices "${iface1},ernic0:1"
@@ -933,6 +940,26 @@ cmd_preflight() {
   done
 }
 
+# The wheel leaves libfabric and hwloc to the system, and the guests' release
+# packages a libfabric that is new enough for its LIBFABRIC plugin. After
+# 'preflight', which records how the plugins are loaded.
+cmd_libfabric() {
+  local guest state problem=""
+  for guest in "${GUESTS[@]}"; do
+    echo "::group::${guest}"
+    guest_run "$guest" "${guest}-libfabric.txt" libfabric amd-bench/venv "${GUEST_ROCM:?}" amd-bench/preflight || true
+    scp -q -F "$SSH_CONFIG" "${guest}:amd-bench/preflight/ldd.txt" "${BENCH_DIAG}/${guest}-preflight/ldd.txt" || true
+    echo "::endgroup::"
+    state=$(guest_value "${guest}-libfabric.txt" LIBFABRIC)
+    if [ "$state" != ok ]; then
+      problem="${problem:+${problem}; }${guest}: ${state:-no report}"
+    fi
+  done
+  if [ -n "$problem" ]; then
+    withhold libfabric "the LIBFABRIC plugin does not resolve libfabric and hwloc (${problem})"
+  fi
+}
+
 # --- the runner's files -----------------------------------------------------
 
 cmd_render() {
@@ -1059,6 +1086,7 @@ case "${1:-}" in
   prepare) cmd_prepare ;;
   install) cmd_install ;;
   preflight) cmd_preflight ;;
+  libfabric) cmd_libfabric ;;
   render) cmd_render ;;
   diagnostics) cmd_diagnostics ;;
   fabric-down) cmd_fabric_down ;;

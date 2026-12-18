@@ -27,7 +27,8 @@ name: AMD Bench - VM Lane
 # does not fail the run that called it.
 #
 # External dependencies besides the actions pinned below, uv and numpy from
-# PyPI, and the guests' Ubuntu archive when nixlbench lacks a library:
+# PyPI, and the guests' Ubuntu archive when nixlbench lacks a library and, in
+# vm2-net, for libfabric and hwloc:
 #   - github.com/sbates130272/qemu-tool-action at the SHA pinned below, which
 #     installs qemu-tool, boots the fleet and takes it down.
 #   - github.com/sbates130272/qemu-minimal at QEMU_MINIMAL_REF, fetched by the
@@ -449,6 +450,13 @@ jobs:
 
     - name: Check that nixlbench runs in the guests
       run: bash .ci/scripts/amd_bench_stack.sh preflight
+
+    # The wheel leaves libfabric and hwloc to the system, as upstream's does.
+    # A guest in which its LIBFABRIC plugin still resolves neither takes
+    # 'libfabric' out of the env file and fails nothing.
+    - name: Install libfabric for the LIBFABRIC plugin
+      if: inputs.lane == 'vm2-net'
+      run: bash .ci/scripts/amd_bench_stack.sh libfabric
 
     - name: Write the env file and the run-meta
       run: bash .ci/scripts/amd_bench_stack.sh render

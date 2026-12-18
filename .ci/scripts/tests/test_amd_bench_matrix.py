@@ -89,18 +89,23 @@ JOB = "@job"
 # Per env class: the most its template may claim to provide, and the keys
 # whose value only the lane job knows.
 TEMPLATES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    "gha-container": (frozenset(("io_uring", "redis", "s3")), frozenset()),
+    "gha-container": (
+        frozenset(("io_uring", "libfabric", "redis", "s3")),
+        frozenset(),
+    ),
     "gha-kvm-vm1": (
         frozenset(("blkdev", "gpu", "io_uring")),
         frozenset(("hosts.guest.ssh_config", "vars.gusli_blkdev")),
     ),
     "gha-kvm-vm2": (
-        frozenset(("gpu", "rdma", "two_hosts")),
+        frozenset(("gpu", "libfabric", "rdma", "two_hosts")),
         frozenset(
             (
                 "hosts.guest1.ssh_config",
+                "hosts.guest1.vars.net_iface",
                 "hosts.guest1.vars.ucx_net_devices",
                 "hosts.guest2.ssh_config",
+                "hosts.guest2.vars.net_iface",
                 "hosts.guest2.vars.ucx_net_devices",
             )
         ),
@@ -453,8 +458,19 @@ class MatrixTest(unittest.TestCase):
         for case in self.cases():
             # NVME_KV runs where the lane has the integration build.
             kv = case.backend == "NVME_KV" and case.lane not in KV_LANES
-            if case.backend == "LIBFABRIC" or kv:
+            # LIBFABRIC runs over tcp; its verbs provider waits for W15.
+            verbs = case.backend == "LIBFABRIC" and case.transport != "tcp"
+            if verbs or kv:
                 self.assertEqual(case.status, "blocked", case.case_key)
+            if case.backend == "LIBFABRIC" and case.transport == "tcp":
+                self.assertEqual(case.status, "active", case.case_key)
+                self.assertIn("libfabric", case.needs, case.case_key)
+                # Between two guests the rail is held to the emulated NIC.
+                iface = case.env.get("FI_TCP_IFACE")
+                two = self.matrix.lanes[case.lane].topology == "two-host"
+                self.assertEqual(
+                    iface, "{self.net_iface}" if two else None, case.case_key
+                )
 
     def test_pr_tier_is_the_s_cases_of_two_lanes(self) -> None:
         for lane in self.matrix.lanes.values():
@@ -566,7 +582,7 @@ class MatrixTest(unittest.TestCase):
                 parked[case.blocked_by] += 1
         self.assertEqual(
             dict(parked),
-            {("E8",): 2, ("ucx-shm-ep",): 4, ("nixlbench-redis-read-sweep",): 1},
+            {("ucx-shm-ep",): 4, ("nixlbench-redis-read-sweep",): 1},
         )
 
     def test_crt_limit_is_the_smallest_block(self) -> None:

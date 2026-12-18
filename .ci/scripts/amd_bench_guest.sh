@@ -45,6 +45,12 @@
 #   preflight VENV X.Y OUT-DIR
 #                       require 'nixlbench --version' to run, installing the
 #                       libraries the image lacks if it does not
+#   libfabric VENV X.Y OUT-DIR
+#                       install the release's libfabric and hwloc, which the
+#                       wheel leaves to the system, and report whether the
+#                       LIBFABRIC plugin then resolves them; after 'preflight'
+#   libfabric-check VENV X.Y OUT-DIR
+#                       the report alone, where the job provided libfabric
 #   facts               print the CPU, the kernel's peer-to-peer DMA state,
 #                       the KFD nodes and the ROCm runtime; never fails
 #   state [DEV]         print what the diagnostics keep
@@ -53,7 +59,8 @@
 # RDMA (ok, absent, unusable), IB_MTU, FS_DEV, RAW_DEV, BLKDEV_SEED (ok,
 # failed), BLKDEV_ACCESS (ok, lost), KV_NODE, BUNDLE_SHA256, GPU_VRAM_LIMIT,
 # CPU_VENDOR,
-# CPU_FAMILY, CPU_MODEL, CPU_MODEL_NAME. The job checks each value before it
+# CPU_FAMILY, CPU_MODEL, CPU_MODEL_NAME, and LIBFABRIC (ok, no-packages,
+# no-preflight, no-plugin, not-resolved). The job checks each value before it
 # uses it.
 #
 # A device is written only once the same invocation has found it to be what
@@ -968,6 +975,45 @@ cmd_preflight() {
   fi
 }
 
+# --- libfabric --------------------------------------------------------------
+
+# The wheel carries neither libfabric nor hwloc: like upstream's it leaves
+# both to the system, and its LIBFABRIC plugin needs libfabric 1.21 or newer.
+# Whether the plugin resolves them is read from ldd with the loader path of
+# the launcher, as 'preflight' recorded it. The listing is written again, so
+# that the diagnostics show what the cases had.
+cmd_libfabric_check() {
+  local venv=$1 xy=$2 dir=$3 block
+  if [ ! -s "$dir/nixlbench-version.txt" ]; then
+    out LIBFABRIC no-preflight
+    return 0
+  fi
+  libraries "$venv" "$xy" "$dir/nixlbench-version.txt" plugins > "$dir/ldd.txt" 2>&1 || true
+  block=$(awk '/^--- .*libplugin_LIBFABRIC\.so$/ {p = 1; next} /^--- / {p = 0} p' "$dir/ldd.txt")
+  if [ -z "$block" ]; then
+    echo "the wheel has no LIBFABRIC plugin"
+    out LIBFABRIC no-plugin
+  elif grep -q "not found" <<< "$block"; then
+    grep "not found" <<< "$block" | sort -u
+    out LIBFABRIC not-resolved
+  else
+    grep -E "libfabric|libhwloc" <<< "$block" || true
+    out LIBFABRIC ok
+  fi
+}
+
+cmd_libfabric() {
+  if ! root env DEBIAN_FRONTEND=noninteractive apt-get update \
+      || ! root env DEBIAN_FRONTEND=noninteractive \
+           apt-get install -y --no-install-recommends libfabric1 libhwloc15; then
+    echo "::warning::libfabric1 and libhwloc15 could not be installed"
+    out LIBFABRIC no-packages
+    return 0
+  fi
+  dpkg-query -W -f '${Package} ${Version}\n' libfabric1 libhwloc15
+  cmd_libfabric_check "$@"
+}
+
 # --- diagnostics ------------------------------------------------------------
 
 # usage: cpu_field KEY; KEY of the first processor in /proc/cpuinfo.
@@ -1124,6 +1170,8 @@ main() {
     install:2) cmd_install "$@" ;;
     install-bundle:2) cmd_install_bundle "$@" ;;
     preflight:3) cmd_preflight "$@" ;;
+    libfabric:3) cmd_libfabric "$@" ;;
+    libfabric-check:3) cmd_libfabric_check "$@" ;;
     facts:0) cmd_facts ;;
     state:0|state:1) cmd_state "$@" ;;
     *) usage "unknown subcommand, or the wrong number of arguments: '${command}' with $#" ;;

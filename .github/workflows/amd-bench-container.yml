@@ -5,10 +5,11 @@ name: AMD Bench - Container Lane
 
 # Runs the bench-container lane of .ci/bench: nixlbench from the nixlbench-rocm
 # wheel in an ubuntu:24.04 job container with the ROCm runtime and no GPU.
-# The job starts a Redis server and an S3 server (versitygw) and, with seccomp
-# unconfined, offers io_uring. A service that does not come up is withheld,
-# and the cases that need it end as skip/env; so do those that need etcd,
-# which the job does not start. The records and the diagnostics are uploaded
+# The job starts a Redis server and an S3 server (versitygw), builds libfabric
+# for the wheel's LIBFABRIC plugin and, with seccomp unconfined, offers
+# io_uring. A service that does not come up is withheld, and the cases that
+# need it end as skip/env; so do those that need etcd, which the job does not
+# start. The records and the diagnostics are uploaded
 # as artifacts; nothing is published. See .ci/docs/amd-bench.md.
 #
 # The scripts and the matrix are those of the commit this workflow runs at,
@@ -16,7 +17,8 @@ name: AMD Bench - Container Lane
 #
 # External dependencies besides the actions pinned below: the Ubuntu archive,
 # AMD's ROCm package repository, numpy and awscli from PyPI and the versitygw
-# release on GitHub, the last two at the versions pinned in the job's env.
+# and libfabric releases on GitHub, the last three at the versions pinned in
+# the job's env.
 
 on:
   workflow_call:
@@ -104,6 +106,11 @@ jobs:
       VERSITYGW_VERSION: 1.11.0
       VERSITYGW_SHA256: 1f075c9dc92fef232f5b3c7465711ddc5e1b062b2b6df4a3bd246a4be5b35b52
       AWSCLI_VERSION: 1.46.3
+      # The libfabric of the LIBFABRIC cases: the release the wheel is built
+      # against, LIBFABRIC_VERSION of contrib/Dockerfile.manylinux on the
+      # wheels branch, and the sha256 of its tar.bz2; move them together.
+      LIBFABRIC_VERSION: 1.21.0
+      LIBFABRIC_SHA256: 0c1b7b830d9147f661e5d7f359250b85b5a9885c330464cd3b5e5d35b86551c7
     steps:
     # First, and nothing else: the budget counts from here.
     - name: Start the lane's clock
@@ -207,6 +214,32 @@ jobs:
         /opt/awscli/bin/python -m pip install "awscli==${AWSCLI_VERSION}"
         ln -sf /opt/awscli/bin/aws /usr/local/bin/aws
         aws --version
+
+    # Without it the env file does not provide 'libfabric'. The wheel leaves
+    # libfabric and hwloc to the system, as upstream's does, and its plugin
+    # needs libfabric 1.21 or newer: Ubuntu 24.04 packages 1.17.0, with which
+    # the plugin does not load. Built with the providers the wheel's own build
+    # enables, less EFA.
+    - name: Build libfabric for the LIBFABRIC plugin
+      continue-on-error: true
+      run: |
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get install -y --no-install-recommends build-essential bzip2 libhwloc15
+        name="libfabric-${LIBFABRIC_VERSION}"
+        curl -fsSL --retry 3 -o "/tmp/${name}.tar.bz2" \
+          "https://github.com/ofiwg/libfabric/releases/download/v${LIBFABRIC_VERSION}/${name}.tar.bz2"
+        echo "${LIBFABRIC_SHA256}  /tmp/${name}.tar.bz2" | sha256sum -c -
+        tar -xjf "/tmp/${name}.tar.bz2" -C /tmp
+        cd "/tmp/${name}"
+        ./configure --prefix=/usr/local --disable-verbs --disable-psm3 --disable-opx \
+          --disable-usnic --disable-rstream --disable-efa > /tmp/libfabric-configure.log 2>&1 \
+          || { tail -n 30 /tmp/libfabric-configure.log; exit 1; }
+        make -j"$(nproc)" > /tmp/libfabric-make.log 2>&1 \
+          || { tail -n 30 /tmp/libfabric-make.log; exit 1; }
+        make install > /tmp/libfabric-install.log 2>&1
+        ldconfig
+        /usr/local/bin/fi_info --version
 
     - name: Check out code
       uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -353,6 +386,19 @@ jobs:
         if [ "$s3" != true ]; then
           echo "::warning title=AMD bench ${LANE}::no S3 server answers on 127.0.0.1:9000 or the aws command is missing; the cases that need 's3' end as skip/env"
           echo s3 >> "$work/withhold"
+        fi
+
+    # After the preflight, which records how the plugins are loaded. The
+    # listing of what they resolve is written again for the diagnostics.
+    - name: Check the LIBFABRIC plugin resolves libfabric
+      run: |
+        set -euo pipefail
+        bash .ci/scripts/amd_bench_guest.sh libfabric-check "$VENV" "$ROCM_XY" "$BENCH_DIAG" \
+          | tee "$BENCH_DIAG/libfabric.txt"
+        state=$(sed -n 's/^LIBFABRIC=//p' "$BENCH_DIAG/libfabric.txt" | tail -n 1)
+        if [ "$state" != ok ]; then
+          echo "::warning title=AMD bench ${LANE}::the LIBFABRIC plugin does not resolve libfabric and hwloc (${state:-no report}); the cases that need 'libfabric' end as skip/env"
+          echo libfabric >> "$RUNNER_TEMP/amd-bench/withhold"
         fi
 
     - name: Write the env file and the run-meta

@@ -931,6 +931,54 @@ class SpdkOverlayTest(unittest.TestCase):
         self.assertIn('disks-spdk:3) cmd_disks_spdk "$@" ;;', guest)
 
 
+@unittest.skipUnless(shutil.which("bash") and shutil.which("ldd"), "needs bash and ldd")
+class GuestLibfabricCheckTest(Scratch):
+    """'amd_bench_guest.sh libfabric-check' on what a preflight left."""
+
+    def check(self, capture: str | None) -> str:
+        out = self.tmp / "out"
+        out.mkdir(exist_ok=True)
+        if capture is not None:
+            (out / "nixlbench-version.txt").write_text(capture, encoding="utf-8")
+        done = subprocess.run(
+            [
+                "bash",
+                str(SCRIPTS / "amd_bench_guest.sh"),
+                "libfabric-check",
+                str(self.tmp / "venv"),
+                "10.2",
+                str(out),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        states = re.findall(r"(?m)^LIBFABRIC=(.*)$", done.stdout)
+        self.assertEqual(len(states), 1, done.stdout)
+        return states[0]
+
+    def test_without_a_preflight_there_is_nothing_to_read(self) -> None:
+        self.assertEqual(self.check(None), "no-preflight")
+
+    def test_a_wheel_without_the_plugin_is_said_so(self) -> None:
+        plugins = self.tmp / "plugins"
+        plugins.mkdir()
+        shutil.copy(sys.executable, plugins / "libplugin_POSIX.so")
+        self.assertEqual(
+            self.check(f"nixlbench: NIXL plugins: {plugins}\n"), "no-plugin"
+        )
+
+    def test_a_plugin_whose_libraries_all_resolve_is_ok(self) -> None:
+        plugins = self.tmp / "plugins"
+        plugins.mkdir()
+        # Any dynamic executable of this machine resolves its libraries.
+        shutil.copy(sys.executable, plugins / "libplugin_LIBFABRIC.so")
+        self.assertEqual(self.check(f"nixlbench: NIXL plugins: {plugins}\n"), "ok")
+        listing = (self.tmp / "out" / "ldd.txt").read_text(encoding="utf-8")
+        self.assertIn("libplugin_LIBFABRIC.so", listing)
+
+
 class WorkflowTextTest(unittest.TestCase):
     """What the workflows ask of the helpers, read as text."""
 
@@ -995,6 +1043,42 @@ class WorkflowTextTest(unittest.TestCase):
         sent = set(re.findall(r'guest_run "?\$?[A-Za-z0-9_]+"? \S+ ([a-z-]+)\b', stack))
         self.assertLessEqual({"nvmeof", "kv-nvmeof", "kv-spdk", "install-bundle"}, sent)
         self.assertLessEqual(sent, have)
+
+    def test_libfabric_is_looked_for_after_the_preflight_and_before_the_render(
+        self,
+    ) -> None:
+        # The check reads what the preflight recorded, and what it finds
+        # missing must be withheld before the env file is written.
+        for name, before, step in (
+            (
+                "amd-bench-vm.yml",
+                "Check that nixlbench runs in the guests",
+                "Install libfabric for the LIBFABRIC plugin",
+            ),
+            (
+                "amd-bench-container.yml",
+                "Check that nixlbench runs",
+                "Check the LIBFABRIC plugin resolves libfabric",
+            ),
+        ):
+            order = [before, step, "Write the env file and the run-meta"]
+            steps = self.steps(name)
+            self.assertEqual([s for s in steps if s in order], order, name)
+        vm = (WORKFLOWS / "amd-bench-vm.yml").read_text(encoding="utf-8")
+        found = re.findall(
+            r"(?m)^      if: (.+)\n      run: bash \.ci/scripts/amd_bench_stack\.sh libfabric$",
+            vm,
+        )
+        self.assertEqual(found, ["inputs.lane == 'vm2-net'"])
+        # The job container builds the release the plugin is built against,
+        # checked against its sha256.
+        container = (WORKFLOWS / "amd-bench-container.yml").read_text(encoding="utf-8")
+        self.assertRegex(container, r"(?m)^      LIBFABRIC_VERSION: \d+\.\d+\.\d+$")
+        self.assertRegex(container, r"(?m)^      LIBFABRIC_SHA256: [0-9a-f]{64}$")
+        self.assertIn(
+            'echo "${LIBFABRIC_SHA256}  /tmp/${name}.tar.bz2" | sha256sum -c -',
+            container,
+        )
 
     def test_every_subcommand_a_workflow_runs_exists(self) -> None:
         script = (SCRIPTS / "amd_bench_stack.sh").read_text(encoding="utf-8")
