@@ -2,6 +2,93 @@
  "schema": 1,
  "runs": [
   {
+   "stamp": "20261220T032820Z",
+   "run_id": 50575694726,
+   "upstream_main_sha": "b70f9b0015cda877a1c5100b795e8a26c9ca4120",
+   "branches": [
+    {
+     "branch": "main",
+     "slug": "main",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "72bf8d589194207c0a1132689e79d756856833ba"
+    },
+    {
+     "branch": "for-upstream/feat/nixl-rocm-wheel",
+     "slug": "for-upstream-feat-nixl-rocm-wheel",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261220",
+     "sha": "bcada3a419eb3916c13c0110a75e2378f3a03ec0"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-nixlbench",
+     "slug": "for-upstream-feat-nvme-kv-nixlbench",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "32b2d01f4bc6ac419ad610cc1055d029a60223ff"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-plugin",
+     "slug": "for-upstream-feat-nvme-kv-plugin",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "8cce317151d6d6ad0f70505cf06b0cf8cc77d014"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf",
+     "slug": "for-upstream-feat-posix-uring-dmabuf",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "1f1692c62635f20d7e03b80475f2792b0402530d"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf-queue",
+     "slug": "for-upstream-feat-posix-uring-dmabuf-queue",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "bd78ea85792da688ed66b21a79811227e50f43fb"
+    },
+    {
+     "branch": "for-upstream/feat/rocm-wheels",
+     "slug": "for-upstream-feat-rocm-wheels",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261220",
+     "sha": "0742f2400cb4ae5140c7eab33e49461a8513241e"
+    },
+    {
+     "branch": "for-upstream/fix/libfabric-hip-nodiscard",
+     "slug": "for-upstream-fix-libfabric-hip-nodiscard",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "74a8f9c170e3e5ae7527fb04ff7a17f04e607a21"
+    },
+    {
+     "branch": "for-upstream/fix/rocm-import-without-torch",
+     "slug": "for-upstream-fix-rocm-import-without-torch",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "68c1c9df503ee1ab331f0480aa297a694a729793"
+    },
+    {
+     "branch": "for-upstream/post-ais-gds-feedback",
+     "slug": "for-upstream-post-ais-gds-feedback",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "980308043eda256bbbb03446e67d73a39edc696c"
+    }
+   ]
+  },
+  {
    "stamp": "20261219T032653Z",
    "run_id": 50437567203,
    "upstream_main_sha": "72bf8d589194207c0a1132689e79d756856833ba",
