@@ -7,8 +7,9 @@ SPDX-License-Identifier: Apache-2.0
 
 This is for maintainers of the AMD fork of NIXL. It covers the branches, the
 `AMD Nightly` workflow ([`amd-nightly.yml`](../../.github/workflows/amd-nightly.yml)),
-the repository settings the workflow needs, and the results site. How to
-install the nightly wheels is in [amd-wheels.md](amd-wheels.md); how the wheels
+the repository settings the workflow needs, the results site, and
+[how the results reach CoCo](#publishing-to-coco), AMD's internal dashboard.
+How to install the nightly wheels is in [amd-wheels.md](amd-wheels.md); how the wheels
 are built is in `contrib/README.md` on the wheels branch
 ([here](https://github.com/ROCm/nixl/blob/for-upstream/feat/rocm-wheels/contrib/README.md#build-rocm-wheels)).
 The nixlbench programme, with the nixlbench wheel, the bench lanes and the
@@ -604,3 +605,59 @@ such as `stage2-initiator`.
 
 Go by `wheel`, not by `result`: a job that is allowed to fail can report
 success after a failure.
+
+## Publishing to CoCo
+
+CoCo is AMD's internal test dashboard. Its NIXL page has a card of nightly
+test results that can show one source for each machine NIXL is tested on.
+[`amd_coco_publish.py`](../scripts/amd_coco_publish.py) sends what this fork's
+nightly published on `gh-pages` to a CoCo server, so that these runs can be
+such a source. No workflow runs it: a GitHub-hosted runner cannot reach the
+server, so it runs on a machine inside AMD's network, by hand or on a schedule
+there.
+
+```bash
+export COCO_WEB_URL=<the server>       # or --url
+export COCO_WEB_TOKEN=<an API token>   # or --token-file FILE, never an argument
+python3 .ci/scripts/amd_coco_publish.py publish --last 2
+```
+
+`publish` is `scrape`, which writes a report, followed by `push`, which sends
+one. Run apart (`scrape --out report.json`, then `push --report report.json`)
+the report can be read in between, and `--dry-run` sends nothing. The token is
+made on the server's API Tokens page, and what it writes is recorded as the
+user it was made for.
+
+It reads `data/nightly/` and `data/bench/v1/` from a shallow fetch of
+`gh-pages` into `--cache`, or from a checkout given with `--pages`. It also
+asks the GitHub API once for each nightly run, for the event that started it,
+and keeps the answer in `--cache`. `AMD_COCO_GITHUB_TOKEN`, when set, goes with
+that question; `GITHUB_TOKEN` is not read, because a token the organisation
+refuses fails a read that needs no token.
+
+Each branch of a night that could build ROCm wheels becomes one CoCo session:
+
+| In CoCo | From the nightly |
+| --- | --- |
+| Machine `gha`, job `gha-nixl-nightly-<slug>` | A job for each branch, so that a card names one build. `--machine` and `--config-template` change the names. |
+| Hardware `gha-rocjitsu` | The same for every lane: GitHub's runners, with an emulated GPU and NIC. |
+| Stack `rocm-<version>_nixl-<slug>` | One for each ROCm version, with the branch's commit and version as its `nixl` component. `nixl-<slug>` holds what ran with no ROCm, and `rocm-<version>_nixl-<slug>_integration` the lanes of the [integration build](amd-bench.md#the-integration-build). |
+| One `nixl_ci` run | The jobs of the nightly, a result each, so that a build that failed shows as a failure and not as a night with no test. |
+| `nixl_wheel` runs | Each script a wheel job ran, with its checks. |
+| `nixlbench` runs | Each case of the bench lanes that [speak for the night](amd-bench.md#shards-supersession-and-the-latest-run). `crash` reads as `error` and `not-run` as `blocked`. |
+| `nixl_probe` runs | The probes of each bench lane. |
+
+- Only a nightly that GitHub says a schedule started is sent as `scheduled`,
+  which is what the dashboard's cards read. One started by hand is sent as
+  `manual`. One whose event GitHub did not tell is left out and the command
+  exits 1, so that a later run sends it. `--trigger-kind manual` sends every
+  night as `manual`: use it to try a server without anything showing on a
+  card.
+- Every id is derived from what it names, so a night sent again updates the
+  same rows. `--last` counts the newest nightly runs, those started by hand
+  included. Keep it at 2 or more: a bench run published after a night was
+  first sent is added by the next send.
+- No performance row is sent. The times are of emulated devices, and beside
+  those of real hardware they would mislead.
+- The card is CoCo's side: its dashboard configuration names this machine and
+  job as a source.
