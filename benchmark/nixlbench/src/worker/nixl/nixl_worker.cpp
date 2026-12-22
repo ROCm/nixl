@@ -354,6 +354,20 @@ xferBenchNixlWorker::xferBenchNixlWorker(const std::vector<std::string> &devices
                 backend_params["type"] = xferBenchConfig::obj_accelerated_type;
                 std::cout << " (type: " << xferBenchConfig::obj_accelerated_type << ")";
             }
+            // hipObject chooses its RDMA device by proximity to the GPU, which
+            // is the wrong answer on a host whose S3 endpoint is served by one
+            // particular NIC: the server reads the client buffer by rkey, and
+            // an rkey minted on another NIC means nothing to it. Naming the
+            // device is the only way to say so -- hipObject reads it from its
+            // config and has no environment override.
+            if (!xferBenchConfig::obj_hipobj_nic.empty()) {
+                backend_params["hipobj_nic"] = xferBenchConfig::obj_hipobj_nic;
+                std::cout << " (nic: " << xferBenchConfig::obj_hipobj_nic << ")";
+            }
+            if (xferBenchConfig::obj_hipobj_gpu >= 0) {
+                backend_params["hipobj_gpu"] = std::to_string(xferBenchConfig::obj_hipobj_gpu);
+                std::cout << " (gpu: " << xferBenchConfig::obj_hipobj_gpu << ")";
+            }
             std::cout << std::endl;
         } else {
             std::cout << "OBJ backend with standard S3 enabled" << std::endl;

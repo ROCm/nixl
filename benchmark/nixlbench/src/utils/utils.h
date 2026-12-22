@@ -251,6 +251,8 @@ public:
     static size_t obj_crt_min_limit;
     static bool obj_accelerated_enable;
     static std::string obj_accelerated_type;
+    static std::string obj_hipobj_nic;
+    static int obj_hipobj_gpu;
     static std::string wqs_unix_path;
     static uint64_t wqs_staging_pool_bytes;
     static uint64_t wqs_max_inflight;

@@ -333,6 +333,14 @@ NB_ARG_STRING(obj_accelerated_type,
               "",
               "S3 Accelerated client vendor type to use. "
               "Only used when obj_accelerated_enable=true");
+NB_ARG_STRING(obj_hipobj_nic,
+              "",
+              "RDMA device hipObject should open, by ibv name (e.g. rocep3s0). Empty lets it "
+              "choose the NIC closest to the GPU. Only used with obj_accelerated_type=hipobj");
+NB_ARG_INT32(obj_hipobj_gpu,
+             -1,
+             "HIP device index hipObject should pick its NIC closest to, or -1 for the current "
+             "device. Only used with obj_accelerated_type=hipobj");
 
 NB_ARG_STRING(wqs_unix_path, "/var/run/wds/wqs", "Local wqsd Unix socket path");
 NB_ARG_UINT64(wqs_staging_pool_bytes, 1073741824, "WQS staging pool size in bytes");
@@ -499,6 +507,8 @@ std::string xferBenchConfig::obj_ca_bundle = "";
 size_t xferBenchConfig::obj_crt_min_limit = 0;
 bool xferBenchConfig::obj_accelerated_enable = false;
 std::string xferBenchConfig::obj_accelerated_type = "";
+std::string xferBenchConfig::obj_hipobj_nic = "";
+int xferBenchConfig::obj_hipobj_gpu = -1;
 std::string xferBenchConfig::wqs_unix_path = "";
 uint64_t xferBenchConfig::wqs_staging_pool_bytes = 0;
 uint64_t xferBenchConfig::wqs_max_inflight = 0;
@@ -909,6 +919,8 @@ xferBenchConfig::loadParams(void) {
             obj_crt_min_limit = NB_ARG(obj_crt_min_limit);
             obj_accelerated_enable = NB_ARG(obj_accelerated_enable);
             obj_accelerated_type = NB_ARG(obj_accelerated_type);
+            obj_hipobj_nic = NB_ARG(obj_hipobj_nic);
+            obj_hipobj_gpu = NB_ARG(obj_hipobj_gpu);
 
             // Validate OBJ S3 scheme
             if (obj_scheme != XFERBENCH_OBJ_SCHEME_HTTP &&
@@ -1367,6 +1379,10 @@ xferBenchConfig::printConfig() {
                                                  "false (Accelerated disabled)");
             printOption("OBJ S3 Accelerated type (--obj_accelerated_type=type)",
                         obj_accelerated_type.empty() ? "(default)" : obj_accelerated_type);
+            printOption("OBJ hipObject NIC (--obj_hipobj_nic=name)",
+                        obj_hipobj_nic.empty() ? "(closest to the GPU)" : obj_hipobj_nic);
+            printOption("OBJ hipObject GPU (--obj_hipobj_gpu=N)",
+                        obj_hipobj_gpu < 0 ? "(current device)" : std::to_string(obj_hipobj_gpu));
         }
 
         if (backend == XFERBENCH_BACKEND_AZURE_BLOB) {
