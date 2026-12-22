@@ -197,6 +197,37 @@ else
             section: 'Dependencies')
 endif
 
+# hipObject (ROCm/hipObject), for the OBJ plugin's hipobj engine, the ROCm
+# counterpart of the cuObject one above. hipObject installs a CMake package and
+# no pkg-config module, so this is path-driven, not a dependency() lookup.
+#
+# Left empty, the default, hipobj_dep is not found and
+# src/plugins/obj/meson.build leaves the hipobj engine out, as it leaves the
+# Dell one out without cuObject. Nothing else in the OBJ plugin changes.
+hipobj_dep = dependency('', required: false)
+hipobj_path = get_option('hipobj_path')
+if hipobj_path != ''
+    hipobj_inc = hipobj_path + '/include'
+    hipobj_lib_dir = hipobj_path + '/lib'
+    # The header installs under include/hipobj/, so consumers say
+    # <hipobj/hipobj.h>. Asserting the full path catches a prefix pointed at the
+    # source tree or at a half-finished install.
+    if not fs.exists(hipobj_inc / 'hipobj' / 'hipobj.h')
+        error('hipobj_path=' + hipobj_path + ' has no include/hipobj/hipobj.h; ' +
+              'point it at a `cmake --install` of ROCm/hipObject.')
+    endif
+    hipobj_lib = cpp.find_library('hipobj', dirs: [hipobj_lib_dir], required: true)
+    hipobj_dep = declare_dependency(
+        dependencies: [hipobj_lib],
+        # is_system (-isystem): hipObject's headers are third-party here and
+        # NIXL compiles with -Werror.
+        include_directories: include_directories(hipobj_inc, is_system: true),
+        link_args: ['-L' + hipobj_lib_dir, '-Wl,-rpath,' + hipobj_lib_dir])
+    add_project_arguments('-DHAVE_HIPOBJ_CLIENT', language: ['cpp'])
+    summary({'hipObject (OBJ plugin RDMA)': 'enabled (' + hipobj_path + ')'},
+            section: 'Dependencies')
+endif
+
 taskflow_proj = dependency('taskflow', fallback: ['taskflow', 'taskflow_dep'])
 
 cuda_inc_path = get_option('cudapath_inc')

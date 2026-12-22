@@ -60,6 +60,32 @@ else
     message('Could not find CUObjClient Library. Skipping S3 Accelerated engines')
 endif
 
+# The ROCm S3-over-RDMA engine. It needs s3_accel/{client,engine_impl} too,
+# which the cuObject branch above also adds -- so guard against adding them
+# twice when both are present, which is a build no one has yet but nothing
+# here forbids.
+if hipobj_dep.found()
+    message('Found hipObject. Enabling the hipobj S3 Accelerated engine')
+    if not cuobj_dep.found()
+        obj_sources += [
+            's3_accel/client.cpp',
+            's3_accel/client.h',
+            's3_accel/engine_impl.cpp',
+            's3_accel/engine_impl.h',
+        ]
+    endif
+    obj_sources += [
+        's3_accel/amd/client.cpp',
+        's3_accel/amd/client.h',
+        's3_accel/amd/engine_impl.cpp',
+        's3_accel/amd/engine_impl.h',
+        's3_accel/amd/rdma_interface.h',
+    ]
+    obj_plugin_deps += [ hipobj_dep ]
+else
+    message('Could not find hipObject. Skipping the hipobj S3 Accelerated engine')
+endif
+
 if 'OBJ' in static_plugins
     obj_backend_lib = static_library(
         'OBJ',

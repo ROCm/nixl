@@ -23,14 +23,14 @@
 // Plugin type alias for convenience
 using obj_plugin_t = nixlBackendPluginCreator<nixlObjEngine>;
 
-// VRAM_SEG is served only by the accelerated (S3-over-RDMA) engine, which is
-// compiled in only when cuObject is present, so advertise it on the same
-// condition. Whether a given engine actually accepts VRAM is decided at run
-// time by S3AccelObjEngineImpl::getSupportedMems().
+// VRAM_SEG is served only by the accelerated (S3-over-RDMA) engines, which are
+// compiled in only when cuObject or hipObject is present, so advertise it on
+// the same condition. Whether a given engine actually accepts VRAM is decided
+// at run time by S3AccelObjEngineImpl::getSupportedMems().
 static const nixl_mem_list_t supported_segments = {
     DRAM_SEG,
     OBJ_SEG,
-#ifdef HAVE_CUOBJ_CLIENT
+#if defined(HAVE_CUOBJ_CLIENT) || defined(HAVE_HIPOBJ_CLIENT)
     VRAM_SEG,
 #endif
 };
