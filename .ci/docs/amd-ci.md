@@ -619,6 +619,7 @@ there.
 ```bash
 export COCO_WEB_URL=<the server>       # or --url
 export COCO_WEB_TOKEN=<an API token>   # or --token-file FILE, never an argument
+export COCO_WEB_CA_FILE=<a PEM file>   # or --ca-file FILE
 python3 .ci/scripts/amd_coco_publish.py publish --last 2
 ```
 
@@ -626,7 +627,10 @@ python3 .ci/scripts/amd_coco_publish.py publish --last 2
 one. Run apart (`scrape --out report.json`, then `push --report report.json`)
 the report can be read in between, and `--dry-run` sends nothing. The token is
 made on the server's API Tokens page, and what it writes is recorded as the
-user it was made for.
+user it was made for. The output names the token by its label and never by a
+part of it. The PEM file is needed when the server's certificate is one it
+signed itself: it is that certificate, and without it the HTTPS connection is
+refused before the token is sent.
 
 It reads `data/nightly/` and `data/bench/v1/` from a shallow fetch of
 `gh-pages` into `--cache`, or from a checkout given with `--pages`. It also
@@ -659,5 +663,13 @@ Each branch of a night that could build ROCm wheels becomes one CoCo session:
   first sent is added by the next send.
 - No performance row is sent. The times are of emulated devices, and beside
   those of real hardware they would mislead.
+- A send takes minutes. The production server needs about 0.7 seconds for a
+  run, so a night of the wheels branch with its bench lanes, some 340 runs,
+  takes about four minutes. A request holds at most 50 runs, as those of
+  CoCo's own client do. One that gets no answer in two minutes is sent again
+  as two halves, not as it was.
+- The requests name version 2 of the server's payloads, the oldest that holds
+  what is sent. A server refuses a version newer than its own, and the later
+  ones add only tables of performance rows.
 - The card is CoCo's side: its dashboard configuration names this machine and
   job as a source.

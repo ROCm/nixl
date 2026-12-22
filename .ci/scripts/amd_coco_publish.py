@@ -59,9 +59,21 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 REPORT_SCHEMA = 1
 PUBLISHER = "amd_coco_publish/1"
 
-# The shape of the Data API this script speaks, and the limits of one request.
-PAYLOAD_VERSION = 6
-MAX_ITEMS = 200
+# The oldest version of the Data API's payloads that holds everything this
+# script sends. A server refuses a version newer than its own and accepts the
+# older ones it still reads, and versions 3 to 6 add only tables of
+# performance rows, which are not sent. Naming a newer version would shut out
+# a server that is behind it.
+PAYLOAD_VERSION = 2
+
+# What one request holds, and how long its answer is waited for. The server
+# takes 200 items, but it applies each in a transaction of its own, about one
+# a second on the production server, so a request of that size gets no answer
+# in time. These are the sizes CoCo's own client sends.
+REQUEST_ITEMS = 50
+REQUEST_LEAVES = 2_000
+TIMEOUT_S = 120
+# What the server refuses outright, whatever the request's size.
 MAX_LEAVES = 20_000
 MAX_DECODED_BYTES = 32 * 1024 * 1024
 
@@ -134,6 +146,10 @@ class PublishError(Exception):
 
 class ServerError(Exception):
     """The server refused or failed a request: exit 1."""
+
+
+class ServerTimeout(ServerError):
+    """The server gave no answer to a request in time."""
 
 
 # ── small helpers ────────────────────────────────────────────────────
@@ -1053,7 +1069,10 @@ def _encode(payload: Any) -> bytes:
 
 
 def chunks(items: Sequence[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    """Splits items between requests so that each is under the server's limits."""
+    """Splits items between requests, each of the size a request holds.
+
+    An item with more leaves than a request holds goes alone.
+    """
     out: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
     leaves = 0
@@ -1066,8 +1085,8 @@ def chunks(items: Sequence[dict[str, Any]]) -> list[list[dict[str, Any]]]:
                 f"run {item['run_id']} is larger than one request may be"
             )
         if current and (
-            len(current) >= MAX_ITEMS
-            or leaves + item_leaves > MAX_LEAVES
+            len(current) >= REQUEST_ITEMS
+            or leaves + item_leaves > REQUEST_LEAVES
             or size + item_size + 16 > MAX_DECODED_BYTES
         ):
             out.append(current)
@@ -1126,10 +1145,19 @@ class Coco:
         self._sleep = sleep
 
     def _open(self, request: urllib.request.Request) -> tuple[int, bytes]:
-        with self._director.open(request, timeout=120) as response:
+        with self._director.open(request, timeout=TIMEOUT_S) as response:
             return int(response.status), bytes(response.read())
 
-    def _request(self, method: str, route: str, body: Optional[bytes]) -> Any:
+    def pause(self, seconds: float) -> None:
+        self._sleep(seconds)
+
+    def _request(
+        self,
+        method: str,
+        route: str,
+        body: Optional[bytes],
+        retry_timeout: bool = True,
+    ) -> Any:
         headers = {
             "Authorization": f"Bearer {self._token}",
             "X-Coco-Payload-Version": str(PAYLOAD_VERSION),
@@ -1178,7 +1206,14 @@ class Coco:
                     wait = min(float(after), 30.0)
             except (urllib.error.URLError, OSError) as exc:
                 reason = getattr(exc, "reason", exc)
-                failure = f"cannot reach {self.url}: {type(reason).__name__}"
+                if isinstance(reason, TimeoutError):
+                    # The server was reached and may still be at work on the
+                    # request, which is not the same as no server.
+                    failure = f"no answer from {self.url} in {TIMEOUT_S} s"
+                    if not retry_timeout:
+                        raise ServerTimeout(f"{route}: {failure}") from exc
+                else:
+                    failure = f"cannot reach {self.url}: {type(reason).__name__}"
             if attempt + 1 < _ATTEMPTS:
                 self._sleep(wait * (attempt + 1))
         raise ServerError(f"{route}: {failure}, after {_ATTEMPTS} tries")
@@ -1187,9 +1222,11 @@ class Coco:
         found = self._request("GET", "auth/token", None)
         return found if isinstance(found, dict) else {}
 
-    def write(self, route: str, payload: Any) -> Any:
+    def write(self, route: str, payload: Any, retry_timeout: bool = True) -> Any:
+        """Sends one write. With *retry_timeout* off, no answer in time raises
+        ServerTimeout at once, for the caller to send less."""
         body = gzip.compress(_encode(payload), mtime=0)
-        return self._request("POST", f"write/{route}", body)
+        return self._request("POST", f"write/{route}", body, retry_timeout)
 
 
 def _detail(exc: urllib.error.HTTPError) -> str:
@@ -1240,6 +1277,36 @@ def _answer(answer: Any, key: str, kind: type, route: str) -> Any:
     return value
 
 
+def _send_runs(coco: Coco, items: Sequence[dict[str, Any]]) -> list[str]:
+    """Sends the items of one request and returns what the server refused.
+
+    An item the server says it may take later is sent again after a pause.
+    """
+    refused: list[str] = []
+    pending = items
+    for attempt in range(_ATTEMPTS):
+        answer = coco.write("run-finish", {"items": pending}, retry_timeout=False)
+        results = _answer(answer, "results", list, "run-finish")
+        if len(results) != len(pending) or not all(
+            isinstance(result, dict) for result in results
+        ):
+            raise ServerError("run-finish: the answer does not match the items")
+        again = []
+        for item, result in zip(pending, results):
+            if result.get("status") == "ok":
+                continue
+            if result.get("retryable") and attempt + 1 < _ATTEMPTS:
+                again.append(item)
+            else:
+                name = item["header"]["test_name"]
+                refused.append(f"{name}: {result.get('detail')}")
+        if not again:
+            break
+        coco.pause(2.0 * (attempt + 1))
+        pending = again
+    return refused
+
+
 def push_session(coco: Coco, session: Mapping[str, Any]) -> list[str]:
     """Writes one session and returns what the server refused of it."""
     started = coco.write("session-start", session_start_payload(session))
@@ -1253,27 +1320,18 @@ def push_session(coco: Coco, session: Mapping[str, Any]) -> list[str]:
     for stack in session["stacks"]:
         _answer(stack_ids, stack["name"], str, "session-stacks")
     refused: list[str] = []
-    for chunk in chunks(_items(session, launch_id, hardware_id, stack_ids)):
-        pending = chunk
-        for attempt in range(_ATTEMPTS):
-            answer = coco.write("run-finish", {"items": pending})
-            results = _answer(answer, "results", list, "run-finish")
-            if len(results) != len(pending) or not all(
-                isinstance(result, dict) for result in results
-            ):
-                raise ServerError("run-finish: the answer does not match the items")
-            again = []
-            for item, result in zip(pending, results):
-                if result.get("status") == "ok":
-                    continue
-                if result.get("retryable") and attempt + 1 < _ATTEMPTS:
-                    again.append(item)
-                else:
-                    name = item["header"]["test_name"]
-                    refused.append(f"{name}: {result.get('detail')}")
-            if not again:
-                break
-            pending = again
+    pending = chunks(_items(session, launch_id, hardware_id, stack_ids))[::-1]
+    while pending:
+        chunk = pending.pop()
+        try:
+            refused += _send_runs(coco, chunk)
+        except ServerTimeout:
+            # The same request would only run out of time again, and the
+            # server applies an item at a time: send it as two.
+            if len(chunk) == 1:
+                raise
+            middle = len(chunk) // 2
+            pending += [chunk[middle:], chunk[:middle]]
     if not refused:
         coco.write(
             "session-finish",
@@ -1295,13 +1353,17 @@ def push(report: Mapping[str, Any], coco: Optional[Coco]) -> int:
     """Sends every session of *report*; with no server, only checks it."""
     if coco is not None:
         who = coco.whoami()
+        # The token is named by its label. Its prefix is a part of the token,
+        # and this line may end in a log others read.
         print(
             f"writing to {coco.url} as {who.get('run_as_user')}"
-            f" (token {who.get('token_prefix')})"
+            f" (token labelled {who.get('label') or 'nothing'})",
+            flush=True,
         )
     failed = 0
     for session in report["sessions"]:
-        print(describe(session))
+        # A session can take minutes: say which one is being sent as it starts.
+        print(describe(session), flush=True)
         if coco is None:
             # The same work as a send, less the requests.
             stack_ids = {stack["name"]: "stack" for stack in session["stacks"]}

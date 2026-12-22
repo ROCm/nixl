@@ -814,6 +814,14 @@ class PayloadTest(PagesCase):
                 self.assertEqual(set(leaf), LEAF_FIELDS)
                 self.assertIn(leaf["outcome"], publish.LEAF_OUTCOMES)
 
+    def test_the_oldest_version_is_named_while_no_perf_row_is_sent(self) -> None:
+        # Versions 3 and later add tables of performance rows and nothing
+        # else, and a server refuses a version newer than its own: the
+        # production server refused 6 when it read 2 to 5.
+        self.assertEqual(publish.PAYLOAD_VERSION, 2)
+        for item in self.items(self.session()):
+            self.assertEqual(item["perf_leaves"], [])
+
     def test_coco_accepts_the_payloads(self) -> None:
         try:
             from coco.core.models import ingest_payload as models
@@ -821,7 +829,8 @@ class PayloadTest(PagesCase):
             self.skipTest("the coco package is not installed")
         self.assertLessEqual(models.MIN_PAYLOAD_VERSION, publish.PAYLOAD_VERSION)
         self.assertGreaterEqual(models.PAYLOAD_VERSION, publish.PAYLOAD_VERSION)
-        self.assertEqual(models.MAX_REQUEST_ITEMS, publish.MAX_ITEMS)
+        self.assertLessEqual(publish.REQUEST_ITEMS, models.MAX_REQUEST_ITEMS)
+        self.assertLessEqual(publish.REQUEST_LEAVES, models.MAX_REQUEST_LEAVES)
         self.assertEqual(models.MAX_REQUEST_LEAVES, publish.MAX_LEAVES)
         self.assertEqual(models.MAX_DECODED_BYTES, publish.MAX_DECODED_BYTES)
         session = self.session()
@@ -847,17 +856,24 @@ class ChunksTest(unittest.TestCase):
             "pad": "x" * pad,
         }
 
-    def test_at_most_two_hundred_items_in_a_request(self) -> None:
-        sizes = [len(chunk) for chunk in publish.chunks([self.item()] * 450)]
-        self.assertEqual(sizes, [200, 200, 50])
+    def test_at_most_fifty_items_in_a_request(self) -> None:
+        # The server takes 200, and at one item a second on the production
+        # server it cannot answer a request of that size in time.
+        sizes = [len(chunk) for chunk in publish.chunks([self.item()] * 120)]
+        self.assertEqual(sizes, [50, 50, 20])
         self.assertEqual(publish.chunks([]), [])
 
     def test_the_leaves_of_a_request_are_capped(self) -> None:
-        with mock.patch.object(publish, "MAX_LEAVES", 10):
+        with mock.patch.object(publish, "REQUEST_LEAVES", 10):
             sizes = [len(chunk) for chunk in publish.chunks([self.item(4)] * 5)]
             self.assertEqual(sizes, [2, 2, 1])
-            with self.assertRaises(publish.PublishError):
-                publish.chunks([self.item(11)])
+            # More leaves than a request holds, and fewer than the server
+            # refuses: the item goes alone.
+            sizes = [len(chunk) for chunk in publish.chunks([self.item(11)] * 2)]
+            self.assertEqual(sizes, [1, 1])
+            with mock.patch.object(publish, "MAX_LEAVES", 20):
+                with self.assertRaises(publish.PublishError):
+                    publish.chunks([self.item(21)])
 
     def test_the_bytes_of_a_request_are_capped(self) -> None:
         with mock.patch.object(publish, "MAX_DECODED_BYTES", 4096):
@@ -939,6 +955,25 @@ class CocoTest(unittest.TestCase):
             server.coco().write("run-finish", {})
         self.assertEqual(len(server.requests), 5)
         self.assertIn("after 5 tries", str(caught.exception))
+
+    def test_no_answer_in_time_is_not_a_server_out_of_reach(self) -> None:
+        slow = TimeoutError("timed out")
+        server = Server(urllib.error.URLError(slow), slow, {"ok": 1})
+        self.assertEqual(server.coco().write("session-start", {}), {"ok": 1})
+        self.assertEqual(len(server.requests), 3)
+        server = Server(*[slow] * 5)
+        with self.assertRaises(publish.ServerError) as caught:
+            server.coco().write("session-start", {})
+        self.assertNotIsInstance(caught.exception, publish.ServerTimeout)
+        self.assertIn("no answer from http://coco:8765 in 120 s", str(caught.exception))
+        self.assertNotIn("cannot reach", str(caught.exception))
+
+    def test_a_write_can_stop_at_the_first_answer_that_is_late(self) -> None:
+        server = Server(TimeoutError("timed out"))
+        with self.assertRaises(publish.ServerTimeout):
+            server.coco().write("run-finish", {}, retry_timeout=False)
+        self.assertEqual(len(server.requests), 1)
+        self.assertEqual(server.slept, [])
 
     def test_a_refusal_is_not_asked_again_and_says_why(self) -> None:
         for code, detail, expected in (
@@ -1058,6 +1093,45 @@ class PushTest(PagesCase):
             sent[3][1]["items"][0]["run_id"], sent[2][1]["items"][1]["run_id"]
         )
         self.assertEqual(sent[4][0], "session-finish")
+        self.assertEqual(server.slept, [2.0])
+
+    def test_a_request_with_no_answer_in_time_is_sent_again_in_halves(self) -> None:
+        tests = [
+            {
+                "job": "unit",
+                "rocm": "10.2.0",
+                "script": f"t{n}.py",
+                "checks": [check("a")],
+            }
+            for n in range(4)
+        ]
+        self.night(branches=[branch(tests=tests, jobs=[])])
+        session = self.scrape()["sessions"][0]
+        slow = TimeoutError("timed out")
+        server = Server(
+            START, self.stacks(session), slow, ok(2), slow, ok(1), ok(1), None
+        )
+        self.assertEqual(publish.push_session(server.coco(), session), [])
+        sent = self.bodies(server)
+        names = [
+            [item["header"]["test_name"] for item in body["items"]]
+            for route, body in sent
+            if route == "run-finish"
+        ]
+        # The request that got no answer is not sent again as it was.
+        self.assertEqual(
+            names,
+            [["t0", "t1", "t2", "t3"], ["t0", "t1"], ["t2", "t3"], ["t2"], ["t3"]],
+        )
+        self.assertEqual(sent[-1][0], "session-finish")
+
+    def test_one_run_with_no_answer_in_time_stops_the_session(self) -> None:
+        session = self.session()
+        slow = TimeoutError("timed out")
+        server = Server(START, self.stacks(session), slow, slow)
+        with self.assertRaises(publish.ServerTimeout):
+            publish.push_session(server.coco(), session)
+        self.assertEqual(self.bodies(server)[-1][0], "run-finish")
 
     def test_a_refused_item_leaves_the_session_open(self) -> None:
         session = self.session()
@@ -1072,7 +1146,7 @@ class PushTest(PagesCase):
         session = self.session()
         bad = {"status": "error", "detail": "ref 1f2e", "retryable": False}
         server = Server(
-            {"run_as_user": "nixl-ci", "token_prefix": "coco_KK"},
+            {"run_as_user": "nixl-ci", "token_prefix": "coco_sec", "label": "trial"},
             START,
             self.stacks(session),
             {"results": [bad, bad]},
@@ -1081,8 +1155,9 @@ class PushTest(PagesCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = publish.push({"sessions": [session]}, server.coco())
         self.assertEqual(code, 1)
-        self.assertIn("as nixl-ci (token coco_KK)", out.getvalue())
-        self.assertNotIn("coco_secret", out.getvalue() + err.getvalue())
+        self.assertIn("as nixl-ci (token labelled trial)", out.getvalue())
+        # Neither the token nor its prefix, which is a part of it.
+        self.assertNotIn("coco_sec", out.getvalue() + err.getvalue())
         self.assertIn("2 runs were refused", err.getvalue())
 
     def test_an_answer_of_another_shape_is_an_error_not_a_crash(self) -> None:
