@@ -134,7 +134,7 @@ case "$LANE" in
     GUESTS=(guest)
     ERNIC_BACKEND=$NVMEOF_BACKEND
     ;;
-  vm1-s3)
+  vm1-s3 | vm1-s3-rdma)
     OVERLAYS=("$COMMON_OVERLAY" .ci/rocjitsu/fleet-overlay-backends.xml)
     GUESTS=(guest)
     ERNIC_BACKEND=$S3_BACKEND
@@ -894,7 +894,7 @@ cmd_prepare() {
     vm1-loop) prepare_loop ;;
     vm1-fabric) prepare_fabric ;;
     vm1-fabric-kv) prepare_fabric_kv ;;
-    vm1-s3) prepare_s3 ;;
+    vm1-s3 | vm1-s3-rdma) prepare_s3 ;;
     vm1-pcie) prepare_pcie ;;
     vm1-pcie-kv) prepare_pcie_kv ;;
     *) die "the lane ${LANE} has no guest to prepare" ;;

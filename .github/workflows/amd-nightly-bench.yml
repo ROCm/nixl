@@ -40,7 +40,7 @@ on:
         description: >-
           Lanes to run, separated by spaces: all, bench-container, vm1-local,
           vm2-net, vm1-loop, vm1-fabric, vm1-pcie, vm1-pcie-kv, vm1-fabric-kv,
-          vm1-s3.
+          vm1-s3, vm1-s3-rdma.
         required: false
         type: string
         default: all
@@ -312,14 +312,18 @@ jobs:
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
 
-    # Without the history: the tree as the commits left it.
+    # Without the history: the tree as the commits left it. The OBJ plugin's
+    # hipobj engine, and the libraries it needs, are built when the tree has it.
     - name: Build nixlbench from the result
       run: |
         set -euo pipefail
         mkdir tree
         git -C source archive HEAD | tar -x -C tree
+        with_hipobj=0
+        if [ -d tree/src/plugins/obj/s3_accel/amd ]; then with_hipobj=1; fi
         docker build \
           --build-arg ROCM_VERSION="$ROCM_VERSION" \
+          --build-arg WITH_HIPOBJ="$with_hipobj" \
           --target package \
           -t nixl-bench-integration:local \
           -f contrib/Dockerfile.nvme-kv tree

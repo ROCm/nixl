@@ -113,7 +113,7 @@ _INT_FLAGS = (
     "max_batch_size num_iter warmup_iter large_blk_iter_ftr pipeline_depth "
     "num_initiator_dev num_target_dev progress_threads num_files "
     "gds_mt_num_threads posix_ios_pool_size posix_kernel_queue_size "
-    "obj_crt_min_limit randomize_location_mode_seed "
+    "obj_crt_min_limit randomize_location_mode_seed obj_hipobj_gpu "
     "gusli_max_simultaneous_requests nvme_kv_queue_depth asio_recv_timeout_s"
 )
 _BOOL_FLAGS = (
@@ -125,8 +125,8 @@ _STR_FLAGS = (
     "device_list filepath filenames posix_api_type randomize_location_mode "
     "obj_access_key obj_secret_key obj_session_token obj_bucket_name "
     "obj_scheme obj_region obj_endpoint_override obj_req_checksum "
-    "obj_ca_bundle obj_accelerated_type gusli_client_name gusli_config_file "
-    "gusli_device_byte_offsets gusli_device_security mode "
+    "obj_ca_bundle obj_accelerated_type obj_hipobj_nic gusli_client_name "
+    "gusli_config_file gusli_device_byte_offsets gusli_device_security mode "
     "nvme_kv_device_name"
 )
 NIXLBENCH_FLAGS: dict[str, type] = {

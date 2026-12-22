@@ -49,10 +49,11 @@ VM_LANES = {
     "vm1-pcie-kv": (1, "fleet-overlay-nvme-kv.xml"),
     "vm1-fabric-kv": (1, "fleet-overlay-backends.xml"),
     "vm1-s3": (1, "fleet-overlay-backends.xml"),
+    "vm1-s3-rdma": (1, "fleet-overlay-backends.xml"),
 }
 # The lanes whose guest has an NVMe controller that SPDK serves.
 SPDK_LANES = ("vm1-pcie", "vm1-pcie-kv")
-FABRIC_LANES = ("vm1-loop", "vm1-fabric", "vm1-fabric-kv", "vm1-s3")
+FABRIC_LANES = ("vm1-loop", "vm1-fabric", "vm1-fabric-kv", "vm1-s3", "vm1-s3-rdma")
 # The overlay each rocjitsu wheel test lays over the common one.
 WHEEL_TESTS = {
     "rocm-wheels-rocjitsu.yml": "fleet-overlay.xml",

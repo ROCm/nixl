@@ -15,6 +15,6 @@ schema = 1
 base = "for-upstream/feat/rocm-wheels"
 
 # Applied in this order. A branch built on another names the last one only.
-branches = ["for-upstream/feat/nvme-kv-nixlbench"]
+branches = ["for-upstream/feat/nvme-kv-nixlbench", "for-upstream/feat/obj-hipobject-engine"]
 
-lanes = ["vm1-pcie-kv", "vm1-fabric-kv"]
+lanes = ["vm1-pcie-kv", "vm1-fabric-kv", "vm1-s3-rdma"]

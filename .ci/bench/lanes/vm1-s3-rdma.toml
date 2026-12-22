@@ -1,0 +1,129 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+schema = 1
+lane = "vm1-s3-rdma"
+lane_id = "S3-RDMA"
+env_class = "gha-kvm-vm1-s3"
+timing_trust = "emulated"
+topology = "single"
+status = "active"
+aa_case = "vm1-s3-rdma/obj/hipobj/DRAM/WRITE/N"
+description = "One rocjitsu guest and the rocm-ernic S3 store: the OBJ plugin's hipObject engine over RDMA"
+
+# The stack, the store and the env template are those of vm1-s3.toml, which
+# explains them. The lane is its own because it runs the nixlbench of the
+# integration build, not the night's wheel: the hipobj engine is on a branch
+# that is not on the wheels branch yet. See integration.toml and amd-bench.md.
+#
+# The server reads or writes the client's buffer by the rkey in the token the
+# engine sends, so what the cases show is the registration of the buffer and
+# the token, not a transfer over a connected queue pair. A READ needs its
+# objects first, and nixlbench puts them with the aws command, over HTTP, which
+# the store refuses at 16 KiB: READ stops at 8 KiB, as the HTTP cases do.
+#
+# A buffer in GPU memory must reach the NIC as a dma-buf. With
+# HIPOBJ_REQUIRE_GPU_DIRECT hipObject fails the registration where it would
+# otherwise copy the buffer through host memory, so those cases fail, and they
+# are required: they fail the lane and the bench run.
+
+[defaults]
+tier = "nightly"
+timeout_s = 180
+
+[[case]]
+key = "vm1-s3-rdma/obj/hipobj/{init_mem}/WRITE/S"
+workload = "obj/hipobj/{init_mem}/WRITE/S"
+profile = "S"
+backend = "OBJ"
+engine = "hipobj"
+tgt_mem = "OBJ"
+op = "WRITE"
+attach = "http-rdma"
+needs = ["s3", "rdma"]
+[case.flags]
+obj_accelerated_enable = true
+obj_accelerated_type = "hipobj"
+obj_hipobj_nic = "ernic0"
+obj_endpoint_override = "{s3_endpoint}"
+obj_scheme = "http"
+obj_bucket_name = "{s3_bucket}"
+obj_access_key = "{s3_access_key}"
+obj_secret_key = "{s3_secret_key}"
+obj_use_virtual_addressing = false
+[case.axes]
+init_mem = ["DRAM", "VRAM"]
+[[case.when]]
+match = { init_mem = "VRAM" }
+[case.when.set]
+required = true
+env = { HIPOBJ_REQUIRE_GPU_DIRECT = "1" }
+
+[[case]]
+key = "vm1-s3-rdma/obj/hipobj/{init_mem}/READ/S"
+workload = "obj/hipobj/{init_mem}/READ/S"
+profile = "S"
+backend = "OBJ"
+engine = "hipobj"
+tgt_mem = "OBJ"
+op = "READ"
+attach = "http-rdma"
+needs = ["s3", "rdma"]
+[case.flags]
+start_block_size = 4096
+max_block_size = 8192
+obj_accelerated_enable = true
+obj_accelerated_type = "hipobj"
+obj_hipobj_nic = "ernic0"
+obj_endpoint_override = "{s3_endpoint}"
+obj_scheme = "http"
+obj_bucket_name = "{s3_bucket}"
+obj_access_key = "{s3_access_key}"
+obj_secret_key = "{s3_secret_key}"
+obj_use_virtual_addressing = false
+[case.axes]
+init_mem = ["DRAM", "VRAM"]
+[[case.when]]
+match = { init_mem = "VRAM" }
+[case.when.set]
+required = true
+env = { HIPOBJ_REQUIRE_GPU_DIRECT = "1" }
+
+[[case]]
+key = "vm1-s3-rdma/obj/hipobj/{init_mem}/WRITE/N"
+workload = "obj/hipobj/{init_mem}/WRITE/N"
+profile = "N"
+backend = "OBJ"
+engine = "hipobj"
+tgt_mem = "OBJ"
+op = "WRITE"
+attach = "http-rdma"
+role = "track"
+timeout_s = 360
+needs = ["s3", "rdma"]
+[case.flags]
+obj_accelerated_enable = true
+obj_accelerated_type = "hipobj"
+obj_hipobj_nic = "ernic0"
+obj_endpoint_override = "{s3_endpoint}"
+obj_scheme = "http"
+obj_bucket_name = "{s3_bucket}"
+obj_access_key = "{s3_access_key}"
+obj_secret_key = "{s3_secret_key}"
+obj_use_virtual_addressing = false
+[case.axes]
+init_mem = ["DRAM", "VRAM"]
+[[case.when]]
+match = { init_mem = "DRAM" }
+set = { sentinel = true }
+[[case.when]]
+match = { init_mem = "VRAM" }
+[case.when.set]
+required = true
+env = { HIPOBJ_REQUIRE_GPU_DIRECT = "1" }
+
+[[pair]]
+key = "vm1-s3-rdma/vram-dram/hipobj/WRITE/N"
+kind = "vram-dram"
+num = "vm1-s3-rdma/obj/hipobj/VRAM/WRITE/N"
+den = "vm1-s3-rdma/obj/hipobj/DRAM/WRITE/N"

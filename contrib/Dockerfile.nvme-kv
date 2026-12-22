@@ -5,7 +5,8 @@
 # the NVME_KV plugin and its tests, and nixlbench with the NVME_KV backend,
 # against ROCm. The integration job of amd-nightly-bench.yml builds the same
 # from the wheels branch with that branch's commits applied, for the
-# vm1-pcie-kv and vm1-fabric-kv bench lanes, which run the nixlbench of it.
+# vm1-pcie-kv, vm1-fabric-kv and vm1-s3-rdma bench lanes, which run the
+# nixlbench of it.
 # Like Dockerfile.tests it is not upstream's, and the build context is the
 # source tree of the branch that has the plugin, not the tree this file is in:
 #
@@ -17,6 +18,13 @@
 # nixlbench), lib/ with lib/plugins/, and deps/ with every shared library they
 # load that is not glibc, libstdc++ or ROCm, so the guest needs ROCm only.
 # No UCX: the plugin and its tests do not use it.
+#
+# With --build-arg WITH_HIPOBJ=1 the tree must have the OBJ plugin's hipobj
+# engine, and the OBJ plugin is built with it: the AWS SDK for C++ and hipObject
+# (ROCm/hipObject, which has no ROCm 10.2 packages) are built from source first,
+# and the build holds libplugin_OBJ.so as well. The workflow that builds the
+# integration tree sets it when the tree has the engine; the NVMe KV soak
+# builds without it.
 
 FROM ubuntu:24.04 AS build
 
@@ -63,6 +71,40 @@ RUN test -n "$ROCM_VERSION" || { echo "pass --build-arg ROCM_VERSION" >&2; exit 
        done
 ENV PATH=/opt/rocm/bin:${PATH}
 
+# Before the source is copied in, so that a change of source does not rebuild
+# them. hipObject needs the device libraries of amdrocm-llvm-dev (2 GB) to
+# configure, which the build above skips for the reason given there; they are
+# not kept. The SDK's version is the one of contrib/Dockerfile.manylinux.
+ARG WITH_HIPOBJ=0
+ARG AWS_SDK_REF=1.11.920
+ARG HIPOBJECT_REF=5e93b85af350df1076b4dadb5f0f74705d3599f1
+RUN if [ "$WITH_HIPOBJ" = 1 ]; then \
+        mm="$(echo "$ROCM_VERSION" | cut -d. -f1,2)" \
+        && apt-get update \
+        && apt-get install -y --no-install-recommends \
+             libcurl4-openssl-dev libssl-dev zlib1g-dev "amdrocm-llvm-dev$mm=$ROCM_VERSION-*" \
+        && rm -rf /var/lib/apt/lists/* \
+        && git clone --recurse-submodules --depth 1 --shallow-submodules \
+             https://github.com/aws/aws-sdk-cpp.git --branch "$AWS_SDK_REF" /tmp/aws-sdk-cpp \
+        && cmake -S /tmp/aws-sdk-cpp -B /tmp/aws-build -DCMAKE_BUILD_TYPE=Release \
+             -DBUILD_ONLY="s3;s3-crt" -DENABLE_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr/local \
+             -DCMAKE_CXX_STANDARD=20 \
+        && cmake --build /tmp/aws-build -j"$(nproc)" \
+        && cmake --install /tmp/aws-build \
+        && ldconfig \
+        && git clone https://github.com/ROCm/hipObject.git /tmp/hipobject \
+        && git -C /tmp/hipobject checkout "$HIPOBJECT_REF" \
+        && cmake -S /tmp/hipobject -B /tmp/hipobject/build -DCMAKE_BUILD_TYPE=Release \
+             -DCMAKE_INSTALL_PREFIX=/opt/hipobject -DROCM_PATH="/opt/rocm/core-$mm" \
+             -DBUILD_TESTING=OFF -DHIPOBJ_INTEGRATION_TESTS=OFF \
+        && cmake --build /tmp/hipobject/build -j"$(nproc)" \
+        && cmake --install /tmp/hipobject/build \
+        && { [ -e /opt/hipobject/lib ] || ln -s lib64 /opt/hipobject/lib; } \
+        && test -f /opt/hipobject/include/hipobj/hipobj.h \
+        && ls /opt/hipobject/lib/libhipobj* \
+        && rm -rf /tmp/aws-sdk-cpp /tmp/aws-build /tmp/hipobject; \
+    fi
+
 WORKDIR /src
 COPY . .
 
@@ -72,12 +114,18 @@ COPY . .
 # optimization the bundled Abseil and one of the tree's own tests have some,
 # and the plugin is held to that where it is developed.
 RUN test -d src/plugins/nvme_kv || { echo "this tree has no src/plugins/nvme_kv" >&2; exit 1; } \
+    && plugins=POSIX,NVME_KV && hipobj="" \
+    && if [ "$WITH_HIPOBJ" = 1 ]; then \
+         test -d src/plugins/obj/s3_accel/amd \
+           || { echo "this tree has no src/plugins/obj/s3_accel/amd" >&2; exit 1; }; \
+         plugins="$plugins,OBJ"; hipobj=-Dhipobj_path=/opt/hipobject; \
+       fi \
     && meson setup build \
         --buildtype=debugoptimized \
         -Dwerror=false \
         --prefix=/nvme-kv \
         --libdir=lib \
-        -Denable_plugins=POSIX,NVME_KV \
+        -Denable_plugins="$plugins" $hipobj \
         -Dbuild_tests=true \
         -Dbuild_examples=false \
         -Dbuild_docs=false \
@@ -88,7 +136,8 @@ RUN test -d src/plugins/nvme_kv || { echo "this tree has no src/plugins/nvme_kv"
     && meson install -C build \
     && test -x /nvme-kv/bin/nixl_nvme_kv_test \
     && test -x /nvme-kv/bin/nvme_kv_key_test \
-    && test -f /nvme-kv/lib/plugins/libplugin_NVME_KV.so
+    && test -f /nvme-kv/lib/plugins/libplugin_NVME_KV.so \
+    && { [ "$WITH_HIPOBJ" != 1 ] || test -f /nvme-kv/lib/plugins/libplugin_OBJ.so; }
 
 RUN cd benchmark/nixlbench \
     && meson setup build \
@@ -109,13 +158,15 @@ RUN cd /nvme-kv \
     && echo "$ROCM_VERSION" > rocm-version
 
 # ldd exits non-zero for the files that are not ELF; what matters is that
-# every library it was asked about resolved.
+# every library it was asked about resolved. OpenSSL and zlib are the guest's:
+# the aws command the OBJ cases run loads them too, and a build's older ones
+# would break it.
 RUN find /nvme-kv/bin /nvme-kv/lib -type f \
-        | LD_LIBRARY_PATH=/nvme-kv/lib:/nvme-kv/lib/plugins:/opt/rocm/lib \
+        | LD_LIBRARY_PATH=/nvme-kv/lib:/nvme-kv/lib/plugins:/opt/rocm/lib:/opt/hipobject/lib \
           xargs ldd > /tmp/ldd.txt 2>/dev/null || true; \
     if grep 'not found' /tmp/ldd.txt; then exit 1; fi; \
     awk '$2 == "=>" && $3 ~ /^\// { print $3 }' /tmp/ldd.txt | sort -u \
-        | grep -Ev '^/(nvme-kv|opt/rocm)/|/(libc|libm|libdl|librt|libpthread|libgcc_s|libstdc\+\+)\.so' \
+        | grep -Ev '^/(nvme-kv|opt/rocm)/|/(libc|libm|libdl|librt|libpthread|libgcc_s|libstdc\+\+|libssl|libcrypto|libz)\.so' \
         | xargs cp -L -t /nvme-kv/deps
 
 FROM ubuntu:24.04 AS package
