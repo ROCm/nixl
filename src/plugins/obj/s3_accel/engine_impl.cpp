@@ -17,7 +17,9 @@
 
 #include "client.h"
 #include "object/engine_utils.h"
+#ifdef HAVE_CUOBJ_CLIENT
 #include "object/rdma/rdma.h"
+#endif
 #include "obj_engine_registry.h"
 #include "common/nixl_log.h"
 
@@ -186,6 +188,7 @@ S3AccelObjEngineImpl::registerMem(const nixlBlobDesc &mem,
             }
         }
 #endif
+#ifdef HAVE_CUOBJ_CLIENT
         auto *rdma = nixl_obj_rdma::SharedCuObjClient::instance();
         if (!rdma || !rdma->registerBuffer(reinterpret_cast<void *>(mem.addr), mem.len)) {
             NIXL_ERROR << "RDMA buffer registration failed; the accelerated path has no HTTP "
@@ -194,6 +197,7 @@ S3AccelObjEngineImpl::registerMem(const nixlBlobDesc &mem,
         }
         out = std::make_unique<accelObjMetadata>(nixl_mem, mem.addr).release();
         return NIXL_SUCCESS;
+#endif
     }
 
     // Not RDMA-ready (e.g. an injected non-accel client in tests): VRAM is never
@@ -210,9 +214,11 @@ S3AccelObjEngineImpl::deregisterMem(nixlBackendMD *meta) {
         if (obj_md->nixlMem == OBJ_SEG) {
             devIdToObjKey_.erase(obj_md->devId);
         } else if (obj_md->rdmaRegistered) {
+#ifdef HAVE_CUOBJ_CLIENT
             if (auto *rdma = nixl_obj_rdma::SharedCuObjClient::instance()) {
                 rdma->deregisterBuffer(reinterpret_cast<void *>(obj_md->localAddr));
             }
+#endif
         }
     }
     return NIXL_SUCCESS;

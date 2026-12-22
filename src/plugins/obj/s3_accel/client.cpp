@@ -10,7 +10,9 @@
 #include <utility>
 
 #include "object/engine_utils.h"
+#ifdef HAVE_CUOBJ_CLIENT
 #include "object/rdma/rdma.h"
+#endif
 #include "common/nixl_log.h"
 
 awsS3AccelClient::awsS3AccelClient(nixl_b_params_t *custom_params,
@@ -21,6 +23,7 @@ awsS3AccelClient::awsS3AccelClient(nixl_b_params_t *custom_params,
     // Attach the S3-over-RDMA fast path only for the generic accel path. Vendor
     // subclasses (selected by an explicit `type`) leave rdma_requested_ false and
     // manage RDMA on their own, so this stays the plain HTTP base for them.
+#ifdef HAVE_CUOBJ_CLIENT
     if (rdma_requested_) {
         rdma_ = nixl_obj_rdma::SharedCuObjClient::instance();
         if (rdma_) {
@@ -31,6 +34,7 @@ awsS3AccelClient::awsS3AccelClient(nixl_b_params_t *custom_params,
             }
         }
     }
+#endif
 
     // Fail fast: a generic accel client whose fast path is not fully ready can
     // never recover (setExecutor is unsupported and rdma_/rdmaCp_ are set once
@@ -66,6 +70,7 @@ awsS3AccelClient::putObjectAsync(std::string_view key,
         return;
     }
 
+#ifdef HAVE_CUOBJ_CLIENT
     // A single-shot RDMA PUT writes the whole object; there is no offset in the
     // PUT control plane, so a non-zero offset cannot be honored.
     if (offset != 0) {
@@ -104,6 +109,11 @@ awsS3AccelClient::putObjectAsync(std::string_view key,
         NIXL_ERROR << "S3 RDMA put: executor rejected task, key=" << key;
         callback(false);
     }
+#else
+    // Unreachable: the constructor refuses rdma_requested_ without cuObject.
+    NIXL_ERROR << "S3 RDMA put: built without cuObject, key=" << key;
+    callback(false);
+#endif
 }
 
 void
@@ -117,6 +127,7 @@ awsS3AccelClient::getObjectAsync(std::string_view key,
         return;
     }
 
+#ifdef HAVE_CUOBJ_CLIENT
     // See putObjectAsync: capture the transfer state by value so the task is
     // self-contained and safe even if this client is destroyed while it runs.
     const bool submitted = executor_->Submit([rdma = rdma_,
@@ -148,4 +159,9 @@ awsS3AccelClient::getObjectAsync(std::string_view key,
         NIXL_ERROR << "S3 RDMA get: executor rejected task, key=" << key;
         callback(false);
     }
+#else
+    // Unreachable: the constructor refuses rdma_requested_ without cuObject.
+    NIXL_ERROR << "S3 RDMA get: built without cuObject, key=" << key;
+    callback(false);
+#endif
 }
