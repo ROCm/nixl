@@ -69,7 +69,8 @@ LISTED = {
     "vm1-pcie": {"pr": 0, "nightly": 28},
     "vm1-pcie-kv": {"pr": 0, "nightly": 14},
     "vm1-fabric-kv": {"pr": 0, "nightly": 14},
-    "vm1-s3": {"pr": 0, "nightly": 8},
+    "vm1-s3": {"pr": 0, "nightly": 2},
+    "vm1-s3-rdma": {"pr": 0, "nightly": 9},
 }
 ACTIVE_LANES = (
     "bench-container",
@@ -81,10 +82,12 @@ ACTIVE_LANES = (
     "vm1-pcie-kv",
     "vm1-fabric-kv",
     "vm1-s3",
+    "vm1-s3-rdma",
 )
-# The lanes that run the nixlbench of the integration build, which is the one
-# that has the NVME_KV backend.
+# The lanes that run the nixlbench of the integration build: the ones with the
+# NVME_KV backend, and the one with the OBJ plugin's hipobj engine.
 KV_LANES = ("vm1-pcie-kv", "vm1-fabric-kv")
+S3_RDMA_LANE = "vm1-s3-rdma"
 PR_LANES = ("bench-container", "vm1-local")
 # What a lane job sets in its env template, and never a value of its own.
 JOB = "@job"
@@ -457,7 +460,7 @@ class MatrixTest(unittest.TestCase):
                     if lane.status == "blocked":
                         self.assertEqual(case.status, "blocked")
 
-    def test_only_the_nine_lanes_are_active(self) -> None:
+    def test_only_the_ten_lanes_are_active(self) -> None:
         active = [
             lane.name for lane in self.matrix.lanes.values() if lane.status == "active"
         ]
@@ -489,8 +492,33 @@ class MatrixTest(unittest.TestCase):
                     want_pr = lane.name in PR_LANES and case.profile == "S"
                     self.assertEqual(case.tier == "pr", want_pr)
 
-    def test_nothing_is_required_yet(self) -> None:
-        self.assertEqual([c.case_key for c in self.cases() if c.required], [])
+    def test_only_gpu_memory_over_s3_rdma_is_required(self) -> None:
+        # A VRAM buffer must reach the NIC by dma-buf: with the variable
+        # hipObject fails the registration where it would otherwise copy the
+        # buffer through host memory, and required fails the lane on that.
+        hipobj = [c for c in self.cases() if c.engine == "hipobj"]
+        self.assertEqual({c.lane for c in hipobj}, {S3_RDMA_LANE})
+        self.assertEqual(
+            sorted(c.case_key for c in self.cases() if c.required),
+            sorted(c.case_key for c in hipobj if c.init_mem == "VRAM"),
+        )
+        self.assertEqual(
+            sorted(c.case_key for c in hipobj if c.required),
+            [
+                "vm1-s3-rdma/obj/hipobj/VRAM/READ/S",
+                "vm1-s3-rdma/obj/hipobj/VRAM/WRITE/N",
+                "vm1-s3-rdma/obj/hipobj/VRAM/WRITE/S",
+            ],
+        )
+        for case in hipobj:
+            with self.subTest(case=case.case_key):
+                self.assertEqual(case.status, "active")
+                self.assertEqual(
+                    case.env.get("HIPOBJ_REQUIRE_GPU_DIRECT"),
+                    "1" if case.init_mem == "VRAM" else None,
+                )
+                # Nothing may turn the dma-buf registration off.
+                self.assertNotIn("HIPOBJ_DMABUF", case.env)
 
     def test_roles(self) -> None:
         for case in self.cases():
@@ -517,7 +545,7 @@ class MatrixTest(unittest.TestCase):
                     and c.profile in ("N", "N-r", "KV-W")
                 ]
                 # A lane none of whose write sweeps runs yet has nothing to
-                # repeat: vm1-s3, until its S3-RDMA cases have their engine.
+                # repeat: vm1-s3, whose one WRITE is paced by a wait.
                 if lane.status == "blocked" or not sweeps:
                     self.assertEqual(lane.aa_case, "")
                     self.assertIn(lane.name, ("vm1-s3", "vm2-lfverbs"))
@@ -613,6 +641,14 @@ class MatrixTest(unittest.TestCase):
             sorted(case.case_key for case in cases),
             ["vm1-s3/obj/std/READ/small", "vm1-s3/obj/std/WRITE/small"],
         )
+        # nixlbench puts the objects of a READ over HTTP whatever the engine.
+        reads = [
+            case for case in self.matrix.lanes[S3_RDMA_LANE].cases if case.op == "READ"
+        ]
+        self.assertEqual(len(reads), 2)
+        for case in reads:
+            with self.subTest(case=case.case_key):
+                self.assertLessEqual(self.number(case, "max_block_size"), 8192)
         for case in cases:
             flags = self.flags(case)
             with self.subTest(case=case.case_key):

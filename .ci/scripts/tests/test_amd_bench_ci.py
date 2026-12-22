@@ -58,6 +58,7 @@ JOB_SETS = {
     "vm1-pcie-kv": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n1"],
     "vm1-fabric-kv": ["hosts.guest.ssh_config=/t/cfg", "vars.kv_dev=/dev/ng1n3"],
     "vm1-s3": ["hosts.guest.ssh_config=/t/cfg"],
+    "vm1-s3-rdma": ["hosts.guest.ssh_config=/t/cfg"],
 }
 JOB_SETS_ARGS = [arg for item in JOB_SETS["vm1-local"] for arg in ("--set", item)]
 BASE_META: dict[str, Any] = {
@@ -960,7 +961,7 @@ class RealMatrixTest(Scratch):
         )
         named = [line for line in wheels.splitlines() if line and line[0] != "#"]
         self.assertEqual([built.base], named)
-        self.assertEqual(built.lanes, ("vm1-pcie-kv", "vm1-fabric-kv"))
+        self.assertEqual(built.lanes, ("vm1-pcie-kv", "vm1-fabric-kv", "vm1-s3-rdma"))
         matrix = lib.load_matrix(REAL_MATRIX)
         for name in built.lanes:
             self.assertEqual(matrix.lanes[name].status, "active")
@@ -1042,6 +1043,7 @@ class RealMatrixTest(Scratch):
             "vm1-pcie-kv": {"gpu"},
             "vm1-fabric-kv": {"gpu"},
             "vm1-s3": {"gpu", "rdma", "s3"},
+            "vm1-s3-rdma": {"gpu", "rdma", "s3"},
         }
         for lane, needs in withheld.items():
             out = self.tmp / f"{lane}.json"

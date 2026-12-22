@@ -38,7 +38,7 @@
 #                       alone
 #   nvmeof-down NQN     unmount and disconnect, as far as that goes
 #   s3 IFACE ADDRESS PORT BUCKET AWSCLI-VERSION
-#                       vm1-s3: check the S3 store answers, install the aws
+#                       vm1-s3 and vm1-s3-rdma: check the S3 store answers, install the aws
 #                       command and make the round trip nixlbench makes
 #   install PYTHON UV   a venv with the wheels in ~/amd-bench/wheels
 #   install-bundle X.Y user|root

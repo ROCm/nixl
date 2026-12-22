@@ -123,7 +123,9 @@ built, so it refuses a run of any other workflow or of a fork. Its jobs:
 3. **collect.** One job per branch. It merges the lanes' records with
    [`amd_bench_collect.py`](../scripts/amd_bench_collect.py), adds a record
    for every case the matrix expects and no lane reported, and fails when a
-   required case did not pass. No case is required yet.
+   required case did not pass. The required cases are the three
+   S3-over-RDMA cases of `vm1-s3-rdma` with GPU memory: see
+   [GPU memory over S3-RDMA](#gpu-memory-over-s3-rdma).
 
 **The bench workflow itself publishes nothing.** It has read-only tokens,
 pushes nothing to `gh-pages` and uploads nothing to a release; it leaves the
@@ -146,9 +148,10 @@ there, see [Publishing](#publishing). Neither can change the result of
 | `vm1-pcie-kv` | One guest with an SPDK controller that has one Key Value namespace ([`fleet-overlay-nvme-kv.xml`](../rocjitsu/fleet-overlay-nvme-kv.xml)), and the nixlbench of the [integration build](#the-integration-build). | `gha-kvm-vm1-spdk-kv` | `gpu` | `nightly` |
 | `vm1-fabric-kv` | The stack of `vm1-fabric`, for the Key Value namespace of its NVMe-over-Fabrics target, and the nixlbench of the [integration build](#the-integration-build). | `gha-kvm-vm1-nvmeof-kv` | `gpu` | `nightly` |
 | `vm1-s3` | One guest and the rocm-ernic `s3` backend, the overlay of `vm1-loop`: the store's bucket over HTTP. | `gha-kvm-vm1-s3` | `gpu`, `rdma`, `s3` | `nightly` |
+| `vm1-s3-rdma` | The stack of `vm1-s3`, for the OBJ plugin's hipObject engine over RDMA, and the nixlbench of the [integration build](#the-integration-build). | `gha-kvm-vm1-s3` | `gpu`, `rdma`, `s3` | `nightly` |
 
 The container lane is [`amd-bench-container.yml`](../../.github/workflows/amd-bench-container.yml)
-and the eight VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
+and the nine VM lanes are [`amd-bench-vm.yml`](../../.github/workflows/amd-bench-vm.yml).
 The VM lanes run the ROCm 10.2 backend only, which is what the guest image
 of qemu-tool v4.0.0 carries. The runner,
 [`amd_bench_run.py`](../scripts/amd_bench_run.py), runs on the hosted runner
@@ -217,19 +220,35 @@ makes no device suspect and no case is skipped for it; see
 | --- | --- | --- | --- |
 | `bench-container` | 45 minutes | 33 minutes from the job's first step | No |
 | `vm1-local` | 60 minutes | 46 minutes | No |
-| `vm2-net`, `vm1-loop`, `vm1-fabric`, `vm1-pcie`, `vm1-pcie-kv`, `vm1-fabric-kv`, `vm1-s3` | 60 minutes | 46 minutes | Yes |
+| `vm2-net`, `vm1-loop`, `vm1-fabric`, `vm1-pcie`, `vm1-pcie-kv`, `vm1-fabric-kv`, `vm1-s3`, `vm1-s3-rdma` | 60 minutes | 46 minutes | Yes |
 
 The runner starts no case that could not end, kill included, before the
 budget does; the rest are recorded as `skip` with the reason `budget` and the
 run as `partial`. What is left of the job is for the last probes, the
 diagnostics, the uploads and the teardown.
 
-No case is `required` yet, so a case that fails is a record and does not fail
-its lane. A lane job fails when its set-up fails, when
-`nixlbench --version` does not run from the installed wheels, or when the
-runner itself cannot run. For the seven lanes that are allowed to fail that
-is a warning on the bench run; for `bench-container` and `vm1-local` it fails
-the bench run, and nothing else.
+A case that fails is a record and does not fail its lane, unless the case is
+`required`. A lane job fails when a required case did not pass, when its
+set-up fails, when `nixlbench --version` does not run from the installed
+wheels, or when the runner itself cannot run. For the eight lanes that are
+allowed to fail that is a warning on the bench run; for `bench-container` and
+`vm1-local` it fails the bench run, and nothing else. A required case that
+did not pass, or did not run, also fails the collect job and with it the
+bench run, whatever its lane is allowed.
+
+#### GPU memory over S3-RDMA
+
+The three `vm1-s3-rdma/obj/hipobj/VRAM/...` cases are the only `required` ones.
+They set `HIPOBJ_REQUIRE_GPU_DIRECT=1`, with which hipObject fails the
+registration of a GPU buffer where it would otherwise copy the buffer through
+host memory. So a case passes only when the NIC registered the GPU's memory
+itself, as a dma-buf, and a case that fell back fails its lane and the bench
+run. The `DRAM` cases of the engine do not set the variable and are not
+required. The same holds when the cases could not run: a store that does not
+answer, or an RDMA device that could not be named, skips them for `env`, and
+a required case that was skipped did not pass. So does a lane that sent
+nothing, because [the integration build](#the-integration-build) did not
+build: the collector records its cases as not run, and the bench run fails.
 
 At most three container jobs, four VM jobs on the wheels and two on the
 integration build run at once (`max-parallel`), beside `collect`. They start when the nightly ends, which is also when
@@ -269,9 +288,15 @@ workspace only; nothing is pushed.
 The job then builds the tree with
 [`contrib/Dockerfile.nvme-kv`](../../contrib/Dockerfile.nvme-kv), the build of
 the NVMe KV soak, and uploads `bench-integration<suffix>`: `bin/nixlbench`,
-`lib/` with NIXL and the POSIX and `NVME_KV` plugins, `deps/` with the
+`lib/` with NIXL and the POSIX, `NVME_KV` and OBJ plugins, `deps/` with the
 libraries they load besides ROCm, and `integration.json`, which says what was
-applied to which commit. It is not a wheel and has no UCX.
+applied to which commit. It is not a wheel and has no UCX. When the tree has
+the OBJ plugin's hipobj engine the job builds with `WITH_HIPOBJ=1`, and the
+Dockerfile first builds the AWS SDK for C++ and hipObject
+([ROCm/hipObject](https://github.com/ROCm/hipObject), at the commit it names)
+from source: the SDK alone took 154 s on 4 CPUs, and hipObject has no packages
+for ROCm 10.2. The soak builds without it. `deps/` leaves out OpenSSL and zlib,
+the guest's own: the `aws` command of the OBJ cases loads them too.
 
 A lane of the integration build is an ordinary lane of `amd-bench-vm.yml`
 that is given the artifact's name. It installs no wheel: the build is copied
@@ -293,11 +318,14 @@ Things to know:
   integration build and none of its lanes.
 - **A commit that does not apply fails the job**, which names the commit and
   the files in conflict. The job is allowed to fail: its lanes then send
-  nothing, the collector records them as missing, and the bench run is not
-  failed. The fix is on the branch, usually a rebase.
+  nothing and the collector records them as missing. That fails the bench run
+  while a lane of the build has a required case, as `vm1-s3-rdma` has; before
+  it, the run was not failed. The fix is on the branch, usually a rebase.
 - **When a branch lands on the wheels branch, take it out of the file.** Its
   commits are then on the base under other ids and no longer apply. When the
   list would be empty, move the lanes to the wheels and remove the file.
+- **`vm1-s3-rdma` runs nixlbench as the guest's user.** The engine needs the
+  guest's `ernic0` and its `/dev/kfd`, which that account has.
 - **`vm1-pcie-kv` and `vm1-fabric-kv` run nixlbench as root.** The kernel lets
   no other account send the NVMe commands of the Key Value command set through
   the generic device (`/dev/ngXnY`): the plugin's Identify is refused with
@@ -313,7 +341,7 @@ start the bench from that branch with `-f lanes=vm1-pcie-kv`, or with
 
 ### The fabric lanes
 
-`vm1-loop`, `vm1-fabric`, `vm1-fabric-kv` and `vm1-s3` select the NIC server's backend
+`vm1-loop`, `vm1-fabric`, `vm1-fabric-kv`, `vm1-s3` and `vm1-s3-rdma` select the NIC server's backend
 with the compose override described under
 [Selecting the rocm-ernic backend](#selecting-the-rocm-ernic-backend), with the
 same guards as the probe: the overlay must set one guest and no TAP, the
@@ -364,14 +392,15 @@ to it before they run. The lane is beside `vm1-fabric` and not part of it
 because the integration build has neither AIS nor GUSLI, and the wheel has no
 `NVME_KV`.
 
-`vm1-s3` starts the store with `s3:ip=192.168.100.1,size=256M,bucket=nixl`.
-It answers HTTP on port 9000 of that address and, unlike the NVMe-oF target,
-ARP, so the guest needs no neighbour entry. The lane names the RDMA device
-`ernic0` as `vm1-loop` does, for the S3-over-RDMA cases that wait for their
-engine. It then installs `awscli` in the guest, in a venv of its own, because
-nixlbench puts, gets and removes the objects of an OBJ case with the `aws`
-command, and makes that round trip once. A store that does not answer, or a
-round trip that fails, takes `s3` out and fails nothing. The store checks no
+`vm1-s3` and `vm1-s3-rdma` start the store with
+`s3:ip=192.168.100.1,size=256M,bucket=nixl`. It answers HTTP on port 9000 of
+that address and, unlike the NVMe-oF target, ARP, so the guest needs no
+neighbour entry. The lanes name the RDMA device `ernic0` as `vm1-loop` does,
+for the S3-over-RDMA cases. They then install `awscli` in the guest, in a venv
+of its own, because nixlbench puts, gets and removes the objects of an OBJ
+case with the `aws` command, and makes that round trip once. A store that does not answer, or a
+round trip that fails, takes `s3` out; that fails the lane only through its
+[required cases](#gpu-memory-over-s3-rdma). The store checks no
 credentials; the keys in the env template are throwaway ones.
 
 What the store asks of the HTTP cases, found by hand against rocm-ernic
@@ -391,7 +420,25 @@ What the store asks of the HTTP cases, found by hand against rocm-ernic
   throughput. A READ puts its objects with the `aws` command, which sends no
   such header, and takes seconds.
 
-The lane has no A/A case for now: its write sweeps are the S3-RDMA cases.
+`vm1-s3` has no A/A case: its one WRITE is paced by that wait and measures
+nothing.
+
+`vm1-s3-rdma` runs the hipobj engine of the OBJ plugin against the same store,
+with the nixlbench of the integration build. The engine sends the token of a
+registered buffer in `x-amz-rdma-token`, and the store moves the payload by
+the `rkey` in it, against the guest's memory regions: no body crosses HTTP and
+no queue pair is connected. The cases show that a buffer, in host or GPU
+memory, can be registered with the NIC and named in a token, not a transfer
+over a connected queue pair. Its A/A case is the WRITE sweep from host memory.
+Two things come from hipObject:
+
+- **A token names the base of a registration.** nixlbench registers one buffer
+  of the largest block and sends smaller blocks from inside it, so the engine
+  registers the range of each such block itself.
+- **A READ stops at 8 KiB**, as the HTTP cases do, because nixlbench puts the
+  objects of a READ with the `aws` command, over HTTP.
+
+The GPU-memory cases are [required](#gpu-memory-over-s3-rdma).
 
 `vm1-local` picks its two drives with the same care: `pcie` controllers other
 than the one that holds `/`, unmounted, with no partition and no signature, of
@@ -952,7 +999,7 @@ name stands for a defect.
 | `W10` | Done: the lane `vm1-pcie` has its job and runs its storage cases. | Nothing now; runs before 2026-12-02 list the lane under it. |
 | `W11` | Done: [the integration build](#the-integration-build). | Nothing now; runs before 2026-12-03 list cases under it. |
 | `W13` | Done: the `NVME_KV` plugin and its nixlbench backend are on `for-upstream/feat/nvme-kv-nixlbench`, and `vm1-pcie-kv` runs them. | Nothing now; runs before 2026-12-03 list cases under it. |
-| `W14` | The hipObject engine of the OBJ plugin. | The S3-over-RDMA cases of `vm1-s3`. |
+| `W14` | Done: the hipObject engine is on `for-upstream/feat/obj-hipobject-engine`, and `vm1-s3-rdma` runs it. | Nothing now; earlier runs list the cases under it as `blocked` in `vm1-s3`. |
 | `W16` | Done: the lane `vm1-fabric-kv` boots the `vm1-fabric` stack and runs the integration build's nixlbench on the Key Value namespace of its target. | Nothing now; earlier runs list the Key Value cases of `vm1-fabric` under it. |
 | `W15` | LIBFABRIC selecting its verbs provider, and a libfabric built with verbs in the guests. | The lane `vm2-lfverbs`. |
 | `E8` | Done: [E8](#experiments) is answered, the job container builds libfabric and `vm2-net` installs it in its guests. | Nothing now; earlier runs list the LIBFABRIC tcp cases of `bench-container` and `vm2-net` under it. |
