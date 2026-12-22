@@ -6,9 +6,9 @@
       "slug": "for-upstream-feat-rocm-wheels",
       "project": "nixl-rocm",
       "branch": "for-upstream/feat/rocm-wheels",
-      "version": "1.6.0.dev20261221",
-      "sha": "0742f2400cb4ae5140c7eab33e49461a8513241e",
-      "date": "2026-12-21T04:08:22Z",
+      "version": "1.6.0.dev20261222",
+      "sha": "aa637279ec141d5d1c8c153208586e4426eafbb9",
+      "date": "2026-12-22T04:06:54Z",
       "wheels": 5,
       "python": [
         "cp310",
