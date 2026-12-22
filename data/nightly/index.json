@@ -2,6 +2,101 @@
  "schema": 1,
  "runs": [
   {
+   "stamp": "20261222T032813Z",
+   "run_id": 50963265425,
+   "upstream_main_sha": "24271623595eff760c0389591e3da7a8f10a48b4",
+   "branches": [
+    {
+     "branch": "main",
+     "slug": "main",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "24271623595eff760c0389591e3da7a8f10a48b4"
+    },
+    {
+     "branch": "for-upstream/feat/nixl-rocm-wheel",
+     "slug": "for-upstream-feat-nixl-rocm-wheel",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261222",
+     "sha": "bcada3a419eb3916c13c0110a75e2378f3a03ec0"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-nixlbench",
+     "slug": "for-upstream-feat-nvme-kv-nixlbench",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "e3d45c752990668d0a010f9003ec5a2d1785e2cc"
+    },
+    {
+     "branch": "for-upstream/feat/nvme-kv-plugin",
+     "slug": "for-upstream-feat-nvme-kv-plugin",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "b011417051b942f8602cd23b688c9b802ff382ef"
+    },
+    {
+     "branch": "for-upstream/feat/obj-hipobject-engine",
+     "slug": "for-upstream-feat-obj-hipobject-engine",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "38f55d176d6d621d0b105a7fecfe6af99160f5f8"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf",
+     "slug": "for-upstream-feat-posix-uring-dmabuf",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "1f1692c62635f20d7e03b80475f2792b0402530d"
+    },
+    {
+     "branch": "for-upstream/feat/posix-uring-dmabuf-queue",
+     "slug": "for-upstream-feat-posix-uring-dmabuf-queue",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "bd78ea85792da688ed66b21a79811227e50f43fb"
+    },
+    {
+     "branch": "for-upstream/feat/rocm-wheels",
+     "slug": "for-upstream-feat-rocm-wheels",
+     "passed": true,
+     "supported": true,
+     "version": "1.6.0.dev20261222",
+     "sha": "aa637279ec141d5d1c8c153208586e4426eafbb9"
+    },
+    {
+     "branch": "for-upstream/fix/libfabric-hip-nodiscard",
+     "slug": "for-upstream-fix-libfabric-hip-nodiscard",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "74a8f9c170e3e5ae7527fb04ff7a17f04e607a21"
+    },
+    {
+     "branch": "for-upstream/fix/rocm-import-without-torch",
+     "slug": "for-upstream-fix-rocm-import-without-torch",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "68c1c9df503ee1ab331f0480aa297a694a729793"
+    },
+    {
+     "branch": "for-upstream/post-ais-gds-feedback",
+     "slug": "for-upstream-post-ais-gds-feedback",
+     "passed": false,
+     "supported": false,
+     "version": "1.6.0",
+     "sha": "980308043eda256bbbb03446e67d73a39edc696c"
+    }
+   ]
+  },
+  {
    "stamp": "20261221T033056Z",
    "run_id": 50721620626,
    "upstream_main_sha": "8af06568acc373090c2e4128fc3307ba0a5f2794",
