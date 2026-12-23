@@ -618,8 +618,12 @@ class MatrixTest(unittest.TestCase):
                     self.assertEqual(batch, (1, 1))
                     self.assertEqual(flags.get("pipeline_depth", 1), 1)
                 if case.transport == "shm":
-                    self.assertEqual(case.blocked_by, ("ucx-shm-ep",))
-                    self.assertNotEqual(case.role, "gate")
+                    # UCX keeps shared memory out of an endpoint that asks
+                    # for a peer failure handler, the plugin's default.
+                    self.assertEqual(
+                        case.env.get("NIXL_PLUGIN_UCX_ERROR_HANDLING_MODE"), "none"
+                    )
+                    self.assertEqual(case.status, "active")
                 if (case.backend, case.op, case.status) == ("REDIS", "READ", "active"):
                     # One value of max_block_size is seeded per key.
                     self.assertEqual(flags["start_block_size"], flags["max_block_size"])
@@ -627,7 +631,7 @@ class MatrixTest(unittest.TestCase):
                 parked[case.blocked_by] += 1
         self.assertEqual(
             dict(parked),
-            {("ucx-shm-ep",): 4, ("nixlbench-redis-read-sweep",): 1},
+            {("nixlbench-redis-read-sweep",): 1},
         )
 
     def test_the_http_cases_of_the_nic_store_keep_within_what_it_takes(self) -> None:
