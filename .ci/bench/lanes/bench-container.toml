@@ -54,9 +54,11 @@ flags = { posix_api_type = "URING", filepath = "{posix_dir}/{op}" }
 [case.axes]
 op = ["WRITE", "READ"]
 
-# UCX_TLS=shm fails in createBackend with the real nixlbench ("Destination is
-# unreachable" at endpoint creation, also with shm,self and posix,sysv,self),
-# so the shm cases wait for a transport list that works.
+# The UCX plugin asks for the error handling mode "peer" unless told otherwise,
+# and UCX then selects only transports with a peer failure handler. The shared
+# memory ones have none, so with UCX_TLS=shm no transport is left and
+# createBackend fails with "Destination is unreachable". The shm cases run with
+# the mode "none". See ucx-shm-ep in amd-bench.md.
 [[case]]
 key = "bench-container/ucx/{transport}/DD/{op}/S"
 workload = "ucx/{transport}/DD/{op}/S"
@@ -68,7 +70,7 @@ transport = ["tcp", "shm"]
 op = ["WRITE", "READ"]
 [[case.when]]
 match = { transport = "shm" }
-set = { role = "info", status = "blocked", blocked_by = ["ucx-shm-ep"] }
+set = { env = { NIXL_PLUGIN_UCX_ERROR_HANDLING_MODE = "none" } }
 
 [[case]]
 key = "bench-container/ucx/{transport}/DD/{op}/N"
@@ -86,7 +88,7 @@ match = { transport = "tcp", op = "WRITE" }
 set = { sentinel = true }
 [[case.when]]
 match = { transport = "shm" }
-set = { status = "blocked", blocked_by = ["ucx-shm-ep"] }
+set = { env = { NIXL_PLUGIN_UCX_ERROR_HANDLING_MODE = "none" } }
 
 # The Redis plugin registers its keys as object segments.
 [[case]]

@@ -1003,7 +1003,7 @@ name stands for a defect.
 | `W16` | Done: the lane `vm1-fabric-kv` boots the `vm1-fabric` stack and runs the integration build's nixlbench on the Key Value namespace of its target. | Nothing now; earlier runs list the Key Value cases of `vm1-fabric` under it. |
 | `W15` | LIBFABRIC selecting its verbs provider, and a libfabric built with verbs in the guests. | The lane `vm2-lfverbs`. |
 | `E8` | Done: [E8](#experiments) is answered, the job container builds libfabric and `vm2-net` installs it in its guests. | Nothing now; earlier runs list the LIBFABRIC tcp cases of `bench-container` and `vm2-net` under it. |
-| `ucx-shm-ep` | A UCX transport list that works for shared memory. With `UCX_TLS=shm`, and with `shm,self` and `posix,sysv,self`, nixlbench fails at endpoint creation with "Destination is unreachable". | The UCX shm cases of `bench-container`. |
+| `ucx-shm-ep` | Done: the cause was not the transport list. The UCX plugin creates its endpoints with the error handling mode `peer` by default, and UCX then selects only transports with a peer failure handler, which the shared memory ones lack ("no active messages transport ...: sysv/memory - no peer failure handler"), so `createBackend` failed with "Destination is unreachable". The shm cases set `NIXL_PLUGIN_UCX_ERROR_HANDLING_MODE=none`. | Nothing now; earlier runs list the UCX shm cases of `bench-container` under it. |
 | `nixlbench-redis-read-sweep` | A nixlbench READ sweep that Redis can serve. nixlbench seeds each key once with the largest block, and the plugin fails a GET whose reply is not the size asked for, so every row below the largest block fails. | The REDIS READ cases of the `N` profile in `bench-container`. |
 
 ## The probe workflow
