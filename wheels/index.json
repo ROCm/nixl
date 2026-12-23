@@ -8,7 +8,7 @@
       "branch": "for-upstream/feat/rocm-wheels",
       "version": "1.6.0.dev20261223",
       "sha": "aa637279ec141d5d1c8c153208586e4426eafbb9",
-      "date": "2026-12-23T04:22:04Z",
+      "date": "2026-12-23T19:02:26Z",
       "wheels": 5,
       "python": [
         "cp310",
