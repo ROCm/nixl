@@ -32,6 +32,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <set>
 #include <sstream>
 #include "utils/neuron.h"
 #include "utils/memos_key.h"
@@ -1252,14 +1253,6 @@ xferBenchNixlWorker::allocateMemory(int num_threads) {
             for (i = 0; i < num_devices; i++) {
                 std::string unique_name = "nixlbench_redis" + std::to_string(list_idx) + "_" +
                     std::to_string(i) + "_" + std::to_string(timestamp);
-
-                if (xferBenchConfig::op_type == XFERBENCH_OP_READ) {
-                    const size_t seed_size = xferBenchConfig::max_block_size;
-                    if (!xferBenchUtils::putRedis(seed_size, unique_name)) {
-                        std::cerr << "Failed to seed Redis key: " << unique_name << std::endl;
-                        exit(EXIT_FAILURE);
-                    }
-                }
 
                 xferBenchIOV redis_desc(0, buffer_size, i, unique_name);
                 std::cout << "Creating Redis key: " << unique_name << std::endl;
@@ -2870,6 +2863,26 @@ xferBenchNixlWorker::transfer(size_t block_size,
         }
         std::cout << "DOCA_MEMOS: Verification complete - all keys verified successfully"
                   << std::endl;
+    }
+
+    // The Redis plugin fails a GET whose reply is not as long as the block asked for, so
+    // seed each key again with this block size before the READ rather than once with the
+    // largest block.
+    if (xferBenchConfig::backend == XFERBENCH_BACKEND_REDIS &&
+        xferBenchConfig::op_type == XFERBENCH_OP_READ) {
+        std::set<std::string> keys;
+        for (const auto &iov_list : remote_iovs) {
+            for (const auto &iov : iov_list) {
+                keys.insert(iov.metaInfo);
+            }
+        }
+        for (const auto &key : keys) {
+            if (!xferBenchUtils::putRedis(block_size, key)) {
+                std::cerr << "Failed to seed Redis key: " << key << " (block_size=" << block_size
+                          << ")" << std::endl;
+                return std::variant<xferBenchStats, int>(-1);
+            }
+        }
     }
 
     nixlMemViewH local_mvh = nullptr;

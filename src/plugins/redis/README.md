@@ -249,6 +249,10 @@ build-nixlbench/nixlbench \
   --check_consistency=true
 ```
 
+The plugin fails a GET whose reply is not as long as the block asked for, so before a READ
+nixlbench seeds each key again with the block size it is about to measure. A sweep with
+`--start_block_size` below `--max_block_size` therefore works.
+
 Each command must exit successfully and print a result row for block size `4096`. The READ run
 must also print `Seeded Redis key for READ`; with `--check_consistency=true`, nixlbench reports an
 error and exits unsuccessfully if the transferred data differs. The reported bandwidth and latency
